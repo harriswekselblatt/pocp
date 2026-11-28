@@ -17,3 +17,6 @@ Pilots ([eval/](../eval/)) are small runs to size the study. None is compared wi
 - On 16 StrykerJS mutants of POCP's own code, both Stryker and POCP's checks caught the same 13 and missed the same 3. That is a small pilot; agreement doesn't show either result is correct ([eval/e3/RESULTS.md](../eval/e3/RESULTS.md)).
 - In POCP's own development, 7 of 45 commits that touched guarded files passed the gate on the first try. The median time from a block to a pass was about 2 minutes. That is elapsed time, including the agent's own time between commands, not just POCP's run time ([eval/e5/RESULTS.md](../eval/e5/RESULTS.md)).
 
+## The GitHub merge gate, tested live
+
+Separate from the results above, and not a measure of what POCP catches: on 2026-11-04 the `pocp` required check was tested on real pull requests against a protected branch, covering an approval wait, a removed label, a push racing an approved run, a real failure, a fake `pocp` workflow, an author approving their own workflow change, a pull request from a fork, one that tampers with POCP's own workflow, and live mode. Every planned case passed, and three bugs found on the way were fixed. That was the code of that day, before 1.0, and the cases have not been re-run as a whole since: [LIVE-GATE.md](LIVE-GATE.md).

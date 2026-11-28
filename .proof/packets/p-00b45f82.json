@@ -1,0 +1,93 @@
+{
+  "pocp": 1,
+  "id": "p-00b45f82",
+  "intent": "Change to .pre-commit-hooks.yaml, examples/gitlab/.gitlab-ci.yml, package.json and 2 more",
+  "touches": [
+    ".pre-commit-hooks.yaml",
+    "examples/gitlab/.gitlab-ci.yml",
+    "package.json",
+    "plugins/pocp/.claude-plugin/plugin.json",
+    "src/init.js"
+  ],
+  "obligations": [
+    {
+      "id": "o1",
+      "kind": "test",
+      "run": "node --test test/*.test.js",
+      "changed_test_command": [
+        "node",
+        "--test",
+        "{tests}"
+      ],
+      "source": "rule:test-suite"
+    },
+    {
+      "id": "o2",
+      "kind": "guard",
+      "files": [
+        "examples/gitlab/.gitlab-ci.yml"
+      ],
+      "mutants": 0,
+      "seed": 1,
+      "text": "Existing tests or test setup changed (examples/gitlab/.gitlab-ci.yml): the old tests still pass on the new code, and a person reviews the change (fast mode: without planted bugs POCP can't show the tests still catch what they caught)",
+      "source": "guard:tests"
+    }
+  ],
+  "state": "open",
+  "policy": "sha256:88811b303f226aae03f38fa54abda0992c94aee03b1cdfad7c209c6f698c29c3",
+  "policy_repo": "sha256:88811b303f226aae03f38fa54abda0992c94aee03b1cdfad7c209c6f698c29c3",
+  "opened_at": "2026-11-28T19:59:40.509Z",
+  "opened_by": "harriswekselblatt",
+  "proofs": [],
+  "attestations": [],
+  "history": [
+    {
+      "at": "2026-11-28T19:59:40.509Z",
+      "event": "opened",
+      "by": "harriswekselblatt"
+    },
+    {
+      "at": "2026-11-28T19:59:40.509Z",
+      "event": "requirements_synced",
+      "added": [
+        "o1",
+        "o2"
+      ],
+      "policy": "sha256:88811b303f226aae03f38fa54abda0992c94aee03b1cdfad7c209c6f698c29c3"
+    },
+    {
+      "at": "2026-11-28T19:59:40.965Z",
+      "event": "handed_to_ci",
+      "obligation": "o1",
+      "by": "harriswekselblatt",
+      "subject": "sha256:7dc63385521b2974c51380668a3b88a9c70fc66c666e18af4cb8ea4fbd2a02f6"
+    },
+    {
+      "at": "2026-11-28T19:59:40.981Z",
+      "event": "handed_to_ci",
+      "obligation": "o2",
+      "by": "harriswekselblatt",
+      "subject": "sha256:7dc63385521b2974c51380668a3b88a9c70fc66c666e18af4cb8ea4fbd2a02f6"
+    }
+  ],
+  "deferrals": [
+    {
+      "obligation": "o1",
+      "obligation_digest": "sha256:547149be10cab1d2faf6e5ca23fbf6d5a1fca312cbda302db9aa84f8c5645030",
+      "subject": "sha256:7dc63385521b2974c51380668a3b88a9c70fc66c666e18af4cb8ea4fbd2a02f6",
+      "by": "harriswekselblatt",
+      "at": "2026-11-28T19:59:40.965Z",
+      "to": "ci-run",
+      "reason": "ci.defer_heavy: the rule marks this check \"defer\": \"ci\""
+    },
+    {
+      "obligation": "o2",
+      "obligation_digest": "sha256:10b66907ac91a4c2442e629b1836831d223cfc0228483f7a1407ff1d6b87c09f",
+      "subject": "sha256:7dc63385521b2974c51380668a3b88a9c70fc66c666e18af4cb8ea4fbd2a02f6",
+      "by": "harriswekselblatt",
+      "at": "2026-11-28T19:59:40.981Z",
+      "to": "ci-run",
+      "reason": "ci.defer_heavy: the test guard (block mode) runs in CI"
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.5.1 (2026-11-28)
 
 - Deep mode plants its bugs in code, not in strings or comments, in every language POCP
   lists. On real Python projects about half the bugs it sampled used to land in docstrings,
@@ -48,6 +48,19 @@
   folder that holds code as well as tests the default patterns find, or a documentation folder
   (`docs`), is now left to the defaults and listed as "not counted as test folders". Configs
   written before keep their globs: remove such an entry from `guard.extra_test_globs` by hand.
+
+- The test guard keeps a restored test script's executable bit. When a change edits a script
+  the check runs (`./run-tests.sh`), the guard puts the old version back to run the old tests on
+  the new code, and wrote it without its mode, so the script couldn't start and the check came
+  back inconclusive (exit 126).
+
+- The Claude Code plugin's `/pocp:setup` commits the `proof-of-change` dependency before it
+  makes the adoption branch, so `package.json` and its lockfile no longer land in the adoption
+  pull request (which `pocp doctor` flags).
+
+- New: [docs/LIVE-GATE.md](docs/LIVE-GATE.md), the dated record of the GitHub merge gate tested
+  live on 2026-11-04 (on the code of that day, before 1.0): every planned case passed, including
+  a pull request from a fork and one that tampers with POCP's own workflow.
 
 ## 1.5.0 (2026-11-21)
 
