@@ -85,6 +85,9 @@ export const PY_OPERATORS = [
  *   misread quote (a Rust lifetime, an apostrophe in a regex) hides one line at most.
  * - prefix: letters that may stand before a quote and belong to the string (Python r"", f"").
  * - template: JS template literals, whose `${...}` parts are code.
+ * - regex: JS regex literals (`/'/g`), read as strings so a quote or backtick inside one
+ *   doesn't start a string. A `/` starts one where a value is expected (after `(`, `,`, `=`,
+ *   an operator, `return`, ... or at a line's start) and the literal ends on the same line.
  * - chars: Rust char literals ('a', '\n', '"'), told apart from lifetimes ('a).
  */
 const DQ = { open: '"' };
@@ -92,7 +95,7 @@ const SQ = { open: "'" };
 const C_LIKE = { line: ['//'], block: [['/*', '*/']] };
 export const LANG_SYNTAX = {
   py: { line: ['#'], block: [], strings: [{ open: '"""', multiline: true }, { open: "'''", multiline: true }, DQ, SQ], prefix: /[rRbBuUfF]/ },
-  js: { ...C_LIKE, strings: [DQ, SQ], template: true },
+  js: { ...C_LIKE, strings: [DQ, SQ], template: true, regex: true },
   java: { ...C_LIKE, strings: [{ open: '"""', multiline: true }, DQ, SQ] },
   kt: { ...C_LIKE, strings: [{ open: '"""', multiline: true, raw: true }, DQ, SQ] },
   swift: { ...C_LIKE, strings: [{ open: '"""', multiline: true }, DQ] },
@@ -104,6 +107,7 @@ export const LANG_SYNTAX = {
   rb: { line: ['#'], block: [['\n=begin', '\n=end']], strings: [DQ, SQ] },
   php: { line: ['//', '#'], block: [['/*', '*/']], strings: [DQ, SQ] },
 };
+const REGEX_AFTER_WORD = new Set(['return', 'typeof', 'case', 'in', 'of', 'delete', 'void', 'throw', 'new', 'yield', 'await', 'else', 'do']);
 const EXT_LANG = {
   '.py': 'py',
   '.js': 'js', '.mjs': 'js', '.cjs': 'js', '.ts': 'js', '.tsx': 'js', '.jsx': 'js', '.mts': 'js', '.cts': 'js',
@@ -184,6 +188,28 @@ export function codeMask(text, lang) {
         blank(start, e);
         i = e;
         continue scan;
+      }
+    }
+    if (syn.regex && ch === '/' && text[i + 1] !== '/' && text[i + 1] !== '*') {
+      let a = i - 1;
+      while (a >= 0 && (text[a] === ' ' || text[a] === '\t')) a--;
+      const before = a < 0 ? '\n' : text[a];
+      const word = /[\w$]/.test(before) ? text.slice(0, a + 1).match(/[\w$]+$/)[0] : '';
+      if ('\n(,=:[!&|?{};+-*%<>~^'.includes(before) || REGEX_AFTER_WORD.has(word)) {
+        let j = i + 1;
+        let cls = false;
+        while (j < n && text[j] !== '\n') {
+          if (text[j] === '\\') { j += 2; continue; }
+          if (text[j] === '[') cls = true;
+          else if (text[j] === ']') cls = false;
+          else if (text[j] === '/' && !cls) break;
+          j++;
+        }
+        if (j < n && text[j] === '/') {
+          blank(i, j + 1);
+          i = j + 1;
+          continue;
+        }
       }
     }
     if (syn.chars && ch === "'") {

@@ -743,12 +743,14 @@ const IMPORTS = {
   js: (t) => [...t.matchAll(IMPORT_RE)].map((m) => m[1]).filter((s) => s.startsWith('.')).map((rel) => ({ rel })),
   py: (t) => {
     const out = [];
-    for (const m of t.matchAll(/^[ \t]*from[ \t]+(\.*)([\w.]*)[ \t]+import[ \t]+\(?([^)\n#]*)/gm)) {
-      const [, dots, mod, names] = m;
+    // `from a import b, c` or a parenthesised list over several lines.
+    for (const m of t.matchAll(/^[ \t]*from[ \t]+(\.*)([\w.]*)[ \t]+import[ \t]+(?:\(([^)]*)\)|([^\n#]*))/gm)) {
+      const [, dots, mod, inParens, onLine] = m;
+      const names = (inParens ?? onLine).replace(/#[^\n]*/g, '');
       const base = mod ? mod.split('.') : [];
       const spec = (parts) => (dots ? { rel: `${dots.length === 1 ? '.' : '../'.repeat(dots.length - 1).slice(0, -1)}/${parts.join('/')}` } : { mod: parts });
       if (base.length) out.push(spec(base));
-      for (const nm of names.split(',').map((x) => x.trim().split(/\s+/)[0]).filter((x) => /^\w+$/.test(x))) out.push(spec([...base, nm]));
+      for (const nm of names.split(/[,\n]/).map((x) => x.trim().split(/\s+/)[0]).filter((x) => /^\w+$/.test(x))) out.push(spec([...base, nm]));
     }
     for (const m of t.matchAll(/^[ \t]*import[ \t]+([\w., \t]+)/gm)) {
       for (const one of m[1].split(',')) {

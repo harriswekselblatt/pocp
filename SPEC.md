@@ -409,8 +409,11 @@ runnable obligations. Every run below is in its own fresh copy of the code.
    accept it.
 2. **Detection can't drop.** Small mutants (§11.2's operators) are planted in source files
    guarded by those checks' requirements, never in tests or runner config. Sites on lines
-   the change touched, and in files the changed tests import, come first; other guarded sites
-   fill the rest of the budget (`guard.mutants`, default 10). The sample is drawn with
+   the change touched, and in files the changed tests reach, come first; other guarded sites
+   fill the rest of the budget (`guard.mutants`, default 10). A test reaches a file by a
+   relative import or path, a module or class name matched as a path ending (Python, Go,
+   Rust, Java/Kotlin, C#, PHP, Ruby), the same package (Go, Java/Kotlin), or the naming habit
+   (`test_calc.py`, `calc_test.go`, `CalcTests.cs` → `calc`/`Calc`). The sample is drawn with
    `guard.seed` (default 1), so the same code always gets the same sample (in CI, a seed derived
    from it and the range; see *The seed in CI*). Each mutant runs
    with the old tests (checks fastest first, stopping at the first that catches it); each
@@ -1010,6 +1013,11 @@ catch rate rather than one inferred from history.
 
 - Every check must pass on the unmodified code first, or the run stops.
 - Test files are never mutated (`eval.exclude`); breaking a test only proves the test broke.
+- Edits go only in code: never inside a string literal or a comment (docstrings, doctest
+  lines and messages included), on a version line, or on Python's `if __name__ ==` line, and
+  no `+`, `-` or `*` next to a string (that only crashes). Each listed language's comment and
+  string syntax is one row of a shared table (`LANG_SYNTAX` in `src/mutants.js`). Python files
+  also get `and`↔`or`, `True`↔`False`, `is`↔`is not`, `not in` → `in` and `not x` → `x`.
 - Each mutant runs in its own fresh snapshot of the staged code, in parallel (`--jobs`,
   default one fewer than the CPU count); the baseline runs once, one check at a time. Nothing
   one check leaves behind can affect another mutant, and the working folder is never touched.

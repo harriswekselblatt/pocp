@@ -93,6 +93,18 @@ test('javascript: no bugs in strings, comments or template text; template code s
   assert.deepEqual(got, ['3:strict-eq', '3:plus', '3:zero-one', '4:strict-eq'].sort());
 });
 
+test('javascript: a quote or backtick inside a regex literal opens no string (POCP src/isolate.js)', () => {
+  const text = [
+    "const quote = (s) => `'${String(s).replace(/'/g, `'\\\\''`)}'`;",
+    'const a = x === y;',
+    'const r = /[/*`"]/.test(s) && n > 0;',
+    'const half = total / 2 / count;',
+    'return /a == b/.test(s) ? 1 : 0;',
+  ].join('\n');
+  const got = mutationSites(text, 'src/isolate.js').map((s) => `${s.line}:${s.op}`).sort();
+  assert.deepEqual(got, ['2:strict-eq', '3:and', '3:gt', '3:zero-one', '5:zero-one'].sort());
+});
+
 test('a file of unknown language keeps every site, as before', () => {
   assert.equal(codeMask('a = "x == y"', langOf('notes.txt')), null);
   assert.deepEqual(ops('a = "x == y"', 'notes.txt'), ['eq']);
@@ -199,6 +211,12 @@ test('python links: src layout, submodules named in from-imports, relative impor
   const known = new Set(['src/pkg/__init__.py', 'src/pkg/validate.py', 'src/pkg/fields.py', 'src/pkg/other.py', 'tests/helpers.py', 'tests/test_x.py']);
   const got = [...importedFiles('tests/test_x.py', 'from pkg import validate, fields as f\nfrom .helpers import thing\n', known)].sort();
   assert.deepEqual(got, ['src/pkg/__init__.py', 'src/pkg/fields.py', 'src/pkg/validate.py', 'tests/helpers.py']);
+});
+
+test('python links: a from-import list in parentheses over several lines', () => {
+  const known = new Set(['src/pkg/__init__.py', 'src/pkg/a.py', 'src/pkg/b.py', 'src/pkg/c.py', 'tests/test_x.py']);
+  const got = [...importedFiles('tests/test_x.py', 'from pkg import (\n    a,\n    b as bee,  # c\n)\n', known)].sort();
+  assert.deepEqual(got, ['src/pkg/__init__.py', 'src/pkg/a.py', 'src/pkg/b.py']);
 });
 
 test('go links: an external test package imports the package by module path', () => {
