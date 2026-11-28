@@ -715,33 +715,199 @@ function treeFiles(root, rev) {
   return g.indexEntries(root).filter((e) => e.stage === 0 && e.mode.startsWith('100')).map((e) => e.path);
 }
 
-const IMPORT_RE = /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|^\s*import\s+)['"]([^'"]+)['"]/gm;
-const PY_IMPORT_RE = /^\s*(?:from\s+([\w.]+)\s+import|import\s+([\w.]+))/gm;
-const JS_EXT = ['', '.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx', '/index.js', '/index.ts'];
+// ---------------------------------------------------------------- test → code links
+// Which source files a test file exercises, so their bugs are planted first. Shared: four
+// ways a test reaches code, resolved against the repo's files the same way for every language.
+//   1. A relative path (JS/TS imports, Ruby require_relative, PHP require).
+//   2. A module or class name (Python, Go, Rust, Java/Kotlin, C#, PHP, Ruby require): its
+//      parts become a path, matched as a path suffix, so src/, lib/ and src/main/java/ roots
+//      need no configuration.
+//   3. The same package without an import (Go tests, Java/Kotlin tests in the same package).
+//   4. The naming convention: test_calc.py, calc_test.go, calc.test.ts, calc_spec.rb,
+//      CalcTest.java, CalcTests.cs → calc.* / Calc.* in the same language.
+// Only the import syntax is per language (IMPORTS below).
 
-/** Source files a test file imports (relative JS/TS imports, Python module paths). */
+const JS_FAMILY = ['.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx', '.mts', '.cts'];
+const C_FAMILY = ['.c', '.cc', '.cpp', '.h'];
+const familyOf = (ext) => (JS_FAMILY.includes(ext) ? JS_FAMILY : C_FAMILY.includes(ext) ? C_FAMILY : [ext]);
+
+const IMPORT_RE = /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|^\s*import\s+)['"]([^'"]+)['"]/gm;
+
+/**
+ * Per language: what a test file names. Each returns specs:
+ * { rel: './x' } a path relative to the test, { mod: ['a', 'b'] } a module/class name,
+ * { pkg: ['a', 'b'] } a package (directory) whose files all count. `loose`: the name's
+ * leading parts may not be folders (C# namespaces, PHP's PSR-4 prefixes), so they may drop.
+ */
+const IMPORTS = {
+  js: (t) => [...t.matchAll(IMPORT_RE)].map((m) => m[1]).filter((s) => s.startsWith('.')).map((rel) => ({ rel })),
+  py: (t) => {
+    const out = [];
+    for (const m of t.matchAll(/^[ \t]*from[ \t]+(\.*)([\w.]*)[ \t]+import[ \t]+\(?([^)\n#]*)/gm)) {
+      const [, dots, mod, names] = m;
+      const base = mod ? mod.split('.') : [];
+      const spec = (parts) => (dots ? { rel: `${dots.length === 1 ? '.' : '../'.repeat(dots.length - 1).slice(0, -1)}/${parts.join('/')}` } : { mod: parts });
+      if (base.length) out.push(spec(base));
+      for (const nm of names.split(',').map((x) => x.trim().split(/\s+/)[0]).filter((x) => /^\w+$/.test(x))) out.push(spec([...base, nm]));
+    }
+    for (const m of t.matchAll(/^[ \t]*import[ \t]+([\w., \t]+)/gm)) {
+      for (const one of m[1].split(',')) {
+        const mod = one.trim().split(/\s+/)[0];
+        if (/^[\w.]+$/.test(mod)) out.push({ mod: mod.split('.') });
+      }
+    }
+    return out;
+  },
+  go: (t) => {
+    const out = [];
+    for (const m of t.matchAll(/^\s*import\s*(?:\(([^)]*)\)|(?:[\w.]+\s+)?"([^"]+)")/gm)) {
+      const block = m[1] ? [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]) : [m[2]];
+      for (const p of block) out.push({ pkg: p.split('/') });
+    }
+    return out;
+  },
+  rs: (t) => {
+    const out = [];
+    for (const m of t.matchAll(/^\s*(?:pub\s+)?use\s+([\w:]+)(?:::\{([^}]*)\})?/gm)) {
+      const parts = m[1].split('::').filter(Boolean);
+      if (['std', 'core', 'alloc', 'super', 'self'].includes(parts[0])) continue;
+      const inner = parts.slice(1); // past the crate name (or `crate`)
+      for (let k = inner.length; k >= 0; k--) out.push({ mod: k ? inner.slice(0, k) : ['lib'], root: 'src' });
+      for (const nm of (m[2] || '').split(',').map((x) => x.trim().split(/\s|:/)[0]).filter(Boolean)) out.push({ mod: [...inner, nm], root: 'src' });
+    }
+    return out;
+  },
+  java: (t) => {
+    const out = [];
+    for (const m of t.matchAll(/^\s*import\s+(?:static\s+)?([\w.]+)(?:\.\*)?\s*;?/gm)) {
+      const parts = m[1].split('.');
+      out.push({ mod: parts });
+      if (parts.length > 1) out.push({ mod: parts.slice(0, -1) }); // a static member's class
+    }
+    const pkg = t.match(/^\s*package\s+([\w.]+)/m);
+    if (pkg) out.push({ pkg: pkg[1].split('.') });
+    return out;
+  },
+  cs: (t) => [...t.matchAll(/^\s*(?:global\s+)?using\s+(?:static\s+)?([\w.]+)\s*;/gm)].flatMap((m) => [{ pkg: m[1].split('.') }, { mod: m[1].split('.'), loose: true }]),
+  php: (t) => [
+    ...[...t.matchAll(/^\s*use\s+([\w\\]+)/gm)].map((m) => ({ mod: m[1].split('\\').filter(Boolean), loose: true })),
+    ...[...t.matchAll(/\b(?:require|include)(?:_once)?\s*\(?\s*(?:__DIR__\s*\.\s*)?['"]([^'"]+)['"]/g)].map((m) => ({ rel: m[1].startsWith('.') ? m[1] : `./${m[1].replace(/^\//, '')}` })),
+  ],
+  rb: (t) => [
+    ...[...t.matchAll(/^\s*require_relative\s*\(?\s*['"]([^'"]+)['"]/gm)].map((m) => ({ rel: m[1].startsWith('.') ? m[1] : `./${m[1]}` })),
+    ...[...t.matchAll(/^\s*require\s*\(?\s*['"]([^'"]+)['"]/gm)].map((m) => ({ mod: m[1].split('/') })),
+  ],
+};
+IMPORTS.kt = IMPORTS.java;
+const IMPORT_LANG = { ...Object.fromEntries(JS_FAMILY.map((e) => [e, 'js'])), '.py': 'py', '.go': 'go', '.rs': 'rs', '.java': 'java', '.kt': 'kt', '.cs': 'cs', '.php': 'php', '.rb': 'rb' };
+
+// Test-name affixes, stripped to get the name of the code under test.
+const TEST_NAME = [/^test_(.+)$/, /^(.+)_test$/, /^(.+)_spec$/, /^(.+)\.(?:test|spec)$/, /^(.+?)(?:Tests?|Spec|IT)$/, /^Test(.+)$/];
+const NOT_A_SUBJECT = new Set(['index', 'mod', 'lib', 'main', '__init__', 'conftest', 'helper', 'helpers', 'util', 'utils', 'setup', 'spec_helper', 'test_helper']);
+
+const indexCache = new WeakMap();
+/** Files by base name and by directory, built once per set of known files. */
+function fileIndex(known) {
+  let ix = indexCache.get(known);
+  if (ix) return ix;
+  ix = { byBase: new Map(), byDir: new Map() };
+  for (const p of known) {
+    const base = path.posix.basename(p);
+    const dir = path.posix.dirname(p);
+    if (!ix.byBase.has(base)) ix.byBase.set(base, []);
+    ix.byBase.get(base).push(p);
+    if (!ix.byDir.has(dir)) ix.byDir.set(dir, []);
+    ix.byDir.get(dir).push(p);
+  }
+  indexCache.set(known, ix);
+  return ix;
+}
+const endsWithPath = (p, suffix) => p === suffix || p.endsWith(`/${suffix}`);
+
+/**
+ * Of several files that answer one name, the ones nearest the test: most folders in common
+ * at the start of the path and just above the file (src/test/java/a ~ src/main/java/a), then
+ * the shortest path (lib/calc.rb before vendor/x/calc.rb).
+ */
+function nearest(testPath, files) {
+  if (files.length < 2) return files;
+  const td = path.posix.dirname(testPath).split('/');
+  const score = (p) => {
+    const d = path.posix.dirname(p).split('/');
+    let head = 0;
+    while (head < d.length && head < td.length && d[head] === td[head] && d[head] !== '.') head++;
+    let tail = 0;
+    while (tail < d.length - head && tail < td.length - head && d[d.length - 1 - tail] === td[td.length - 1 - tail] && d[d.length - 1 - tail] !== '.') tail++;
+    return [head + tail, -d.length];
+  };
+  const scored = files.map((p) => [p, score(p)]);
+  const best = scored.reduce((a, [, s]) => (s[0] > a[0] || (s[0] === a[0] && s[1] > a[1]) ? s : a), [-1, -Infinity]);
+  return scored.filter(([, s]) => s[0] === best[0] && s[1] === best[1]).map(([p]) => p);
+}
+
+/** Source files a test file exercises: imports, same package, naming convention. */
 export function importedFiles(testPath, text, known) {
   const out = new Set();
+  const t = String(text || '');
+  const ext = path.posix.extname(testPath);
+  const lang = IMPORT_LANG[ext];
+  const family = familyOf(ext);
+  const ix = fileIndex(known);
   const dir = path.posix.dirname(testPath);
-  for (const m of String(text || '').matchAll(IMPORT_RE)) {
-    const spec = m[1];
-    if (!spec.startsWith('.')) continue;
-    const baseRel = path.posix.normalize(path.posix.join(dir, spec));
-    for (const ext of JS_EXT) {
-      const cand = baseRel + ext;
-      if (known.has(cand)) {
-        out.add(cand);
+  const add = (p) => {
+    if (p !== testPath && known.has(p)) out.add(p);
+  };
+  // A path without its extension (or with a JS one standing for a TS file): every file it may be.
+  const candidates = (rel) => {
+    const stem = rel.replace(/\.(?:js|mjs|cjs|jsx)$/, '');
+    const exts = family.length > 1 ? family : [ext];
+    const index = lang === 'py' ? ['__init__'] : lang === 'rs' ? ['mod'] : lang === 'js' ? ['index'] : [];
+    return [rel, ...exts.map((e) => stem + e), ...index.flatMap((nm) => exts.map((e) => `${stem}/${nm}${e}`))];
+  };
+  const specs = lang ? IMPORTS[lang](t) : [];
+  for (const s of specs) {
+    if (s.rel) {
+      const rel = path.posix.normalize(path.posix.join(dir, s.rel));
+      for (const c of candidates(rel)) add(c);
+    } else if (s.mod) {
+      const tries = s.loose ? s.mod.map((_, k) => s.mod.slice(k)) : [s.mod];
+      for (const parts of tries) {
+        const hits = [];
+        for (const c of candidates(parts.join('/'))) {
+          for (const p of ix.byBase.get(path.posix.basename(c)) || []) {
+            if (endsWithPath(p, c) && (!s.root || p.startsWith(`${s.root}/`) || p.includes(`/${s.root}/`))) hits.push(p);
+          }
+        }
+        if (!hits.length) continue;
+        for (const p of nearest(testPath, hits)) add(p);
+        break;
+      }
+    } else if (s.pkg) {
+      // The package's directory, matched by its longest tail that exists (Go module paths
+      // and C# namespaces carry a prefix the folders don't).
+      for (let k = 0; k < s.pkg.length; k++) {
+        const tail = s.pkg.slice(k).join('/');
+        const dirs = [...ix.byDir.keys()].filter((d) => endsWithPath(d, tail));
+        if (!dirs.length) continue;
+        for (const d of dirs) for (const p of ix.byDir.get(d)) if (family.includes(path.posix.extname(p)) && !p.endsWith('_test.go')) add(p);
         break;
       }
     }
   }
-  if (testPath.endsWith('.py')) {
-    for (const m of String(text).matchAll(PY_IMPORT_RE)) {
-      const mod = (m[1] || m[2]).replace(/\./g, '/');
-      for (const cand of [`${mod}.py`, `${mod}/__init__.py`, `src/${mod}.py`, path.posix.join(dir, `${mod}.py`)]) {
-        if (known.has(cand)) out.add(cand);
-      }
+  // Go: a _test.go file is in the package it tests, with no import.
+  if (ext === '.go') for (const p of ix.byDir.get(dir) || []) if (p.endsWith('.go') && !p.endsWith('_test.go')) add(p);
+  // The naming convention. A test file with no test affix that sits in a test folder
+  // (Rust's tests/calc.rs) is named after its subject as it is.
+  const name = path.posix.basename(testPath, ext);
+  const inTestDir = /(?:^|\/)(?:tests?|spec|__tests__)\//.test(testPath);
+  const m = TEST_NAME.map((re) => name.match(re)).find(Boolean);
+  const subject = m ? m[1] : inTestDir ? name : null;
+  if (subject && !NOT_A_SUBJECT.has(subject)) {
+    const hits = [];
+    for (const nm of new Set([subject, subject.replace(/^./, (c) => c.toLowerCase())])) {
+      for (const e of family) for (const p of ix.byBase.get(nm + e) || []) if (p !== testPath) hits.push(p);
     }
+    for (const p of nearest(testPath, hits)) add(p);
   }
   return out;
 }
@@ -777,7 +943,7 @@ export function mutationPlan({ root, base, rev, dir, changes, sourceGlobs, exclu
     } catch {
       continue;
     }
-    for (const site of mutationSites(text)) {
+    for (const site of mutationSites(text, file)) {
       const isFocus = imported.has(file) || Boolean(touched.get(file)?.has(site.line));
       (isFocus ? focus : rest).push({ file, site, text, focus: isFocus });
     }
