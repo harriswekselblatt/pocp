@@ -403,7 +403,7 @@ export function decideStatus(facts) {
     const why = [...new Set(unattributed.map((u) => u.why))].join('; ');
     return status('pending', unattributed.some((u) => u.foreign) ? TEXT.foreignHead : TEXT.incomplete, `run ${unattributed.map((u) => u.id).join(', ')} can't be tied to #${pr.number}: ${why}${via}`, null);
   }
-  if (underway.length) return status('pending', TEXT.pending, `run ${underway.map((r) => r.id).join(', ')} of ${facts.workflow.path} for ${short(sha)} is still ${underway[0].status || 'running'}${via}`, underway[0]);
+  if (underway.length) return { ...status('pending', TEXT.pending, `run ${underway.map((r) => r.id).join(', ')} of ${facts.workflow.path} for ${short(sha)} is still ${underway[0].status || 'running'}${via}`, underway[0]), underway: true };
   if (unknown) {
     // Steps not returned yet may still come: fetch again. Complete steps without a usable marker
     // (an older workflow, or a run that stopped before the marker) won't change: re-run or update.
@@ -609,19 +609,33 @@ export async function gather(gh, { repository, sha, prNumber, baseConfig, workfl
 
 /**
  * For the workflow's run on an approval label event: does verify need to run? Not when the
- * trusted reporter would now turn the status green from a run that already finished
- * (approvedWait), with this run left out. Nor when the pull request has already moved past the
- * event's head: the new head's own run decides, and a verify for the old head, started late,
- * would only cancel it. A prediction only: it decides whether verify runs, never the status,
- * which the reporter decides on its own after this run completes. Any doubt (an error, data
- * incomplete) means verify runs, as before.
+ * trusted reporter would now turn the status green from a run that already finished, with this
+ * run left out: a wait for approvals now given (approvedWait), or a run that verified (with the
+ * labels it relied on still on and fresh, and pocp-approve-workflow given when CI files changed:
+ * the reporter's own rules for a verified run). Two labels added at once, say, where the other
+ * label's run already verified with both. Nor when the pull request has
+ * already moved past the event's head: the new head's own run decides, and a verify for the old
+ * head, started late, would only cancel it. A prediction only: it decides whether verify runs,
+ * never the status, which the reporter decides on its own after this run completes. Any doubt
+ * (an error, data incomplete) means verify runs, as before.
+ *
+ * A pocp-approve-tests or -workflow label added while the head's run is still going waits in the concurrency
+ * group for that run to finish (pocp.yml), then asks here. That run may still read as underway,
+ * or its steps not yet be readable, for a few seconds after its job ends: with `attempts` > 1 it
+ * asks again, `delayMs` apart, rather than re-run verify for a run about to be readable.
  */
-export async function predictApproval(gh, { repository, sha, prNumber, baseConfig, workflowPath = WORKFLOW_PATH, runId, asAction = false, actionRef = null }) {
+export async function predictApproval(gh, { repository, sha, prNumber, baseConfig, workflowPath = WORKFLOW_PATH, runId, asAction = false, actionRef = null, attempts = 1, delayMs = 10_000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
   try {
-    const facts = await gather(gh, { repository, sha, prNumber, baseConfig, workflowPath, excludeRunId: runId });
-    if (facts.pr && sha && facts.pr.head_sha !== sha) return { skip: true, reason: `the pull request moved to ${short(facts.pr.head_sha)}; its own run decides` };
-    const decision = decideStatus(facts);
-    if (!(decision.write === true && decision.state === 'success' && decision.description === TEXT.approved)) return { skip: false, reason: decision.reason };
+    let decision;
+    for (let i = 0; ; i++) {
+      const facts = await gather(gh, { repository, sha, prNumber, baseConfig, workflowPath, excludeRunId: runId });
+      if (facts.pr && sha && facts.pr.head_sha !== sha) return { skip: true, reason: `the pull request moved to ${short(facts.pr.head_sha)}; its own run decides` };
+      decision = decideStatus(facts);
+      if (!(decision.underway || decision.unreadable) || i + 1 >= attempts) break;
+      await sleep(delayMs);
+    }
+    const green = decision.write === true && decision.state === 'success' && (decision.description === TEXT.approved || decision.description === TEXT.verified);
+    if (!green) return { skip: false, reason: decision.reason };
     // Run as the status action (an adopter's pocp.yml): the reporter must be this same code, or
     // an older one could never turn the wait green and the status would stay pending.
     if (asAction) {

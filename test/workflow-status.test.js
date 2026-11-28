@@ -147,7 +147,9 @@ test('label events are filtered only once the pocp status is live (a skipped req
   assert.match(jobIf, /vars\.POCP_STATUS_LIVE != 'true' \|\|/);
   assert.match(jobIf, /startsWith\(github\.event\.label\.name, 'pocp-approve-'\)/);
   assert.match(wf, /format\('pocp-ignored-\{0\}', github\.run_id\)/);
-  assert.match(wf, /cancel-in-progress: true/);
+  // Every event cancels the run in progress, except pocp-approve-tests or -workflow added with the
+  // status live, whose run waits for it instead (test/label-queue.test.js evaluates both expressions).
+  assert.match(wf, /cancel-in-progress: \$\{\{ !\(vars\.POCP_STATUS_LIVE == 'true' && github\.event\.action == 'labeled' && \(github\.event\.label\.name == 'pocp-approve-tests' \|\| github\.event\.label\.name == 'pocp-approve-workflow'\)\) \}\}/);
 });
 
 test('the reporter never checks out or runs pull request code', () => {

@@ -1,0 +1,96 @@
+{
+  "pocp": 1,
+  "id": "p-09b10e2b",
+  "intent": "An approval label added while the head's first verify is still running waits for that run instead of cancelling it",
+  "touches": [
+    ".github/workflows/pocp.yml",
+    "examples/github/pocp.yml",
+    "src/commands/status-report.js",
+    "src/status-report.js",
+    "test/label-queue.test.js",
+    "test/workflow-status.test.js"
+  ],
+  "obligations": [
+    {
+      "id": "o1",
+      "kind": "test",
+      "run": "node --test test/*.test.js",
+      "changed_test_command": [
+        "node",
+        "--test",
+        "{tests}"
+      ],
+      "source": "rule:test-suite"
+    },
+    {
+      "id": "o2",
+      "kind": "guard",
+      "files": [
+        "examples/github/pocp.yml",
+        "test/label-queue.test.js",
+        "test/workflow-status.test.js"
+      ],
+      "mutants": 0,
+      "seed": 1,
+      "text": "Existing tests or test setup changed (examples/github/pocp.yml, test/label-queue.test.js, test/workflow-status.test.js): the old tests still pass on the new code, and a person reviews the change (fast mode: without planted bugs POCP can't show the tests still catch what they caught)",
+      "source": "guard:tests"
+    }
+  ],
+  "state": "open",
+  "policy": "sha256:88811b303f226aae03f38fa54abda0992c94aee03b1cdfad7c209c6f698c29c3",
+  "policy_repo": "sha256:88811b303f226aae03f38fa54abda0992c94aee03b1cdfad7c209c6f698c29c3",
+  "opened_at": "2026-11-28T20:39:08.149Z",
+  "opened_by": "harriswekselblatt",
+  "proofs": [],
+  "attestations": [],
+  "history": [
+    {
+      "at": "2026-11-28T20:39:08.149Z",
+      "event": "opened",
+      "by": "harriswekselblatt"
+    },
+    {
+      "at": "2026-11-28T20:39:08.149Z",
+      "event": "requirements_synced",
+      "added": [
+        "o1",
+        "o2"
+      ],
+      "policy": "sha256:88811b303f226aae03f38fa54abda0992c94aee03b1cdfad7c209c6f698c29c3"
+    },
+    {
+      "at": "2026-11-28T20:39:09.062Z",
+      "event": "handed_to_ci",
+      "obligation": "o1",
+      "by": "harriswekselblatt",
+      "subject": "sha256:d0d20884c8f445b383019ac880d48937e64ab9911271e2a2aee5550518839152"
+    },
+    {
+      "at": "2026-11-28T20:39:09.135Z",
+      "event": "handed_to_ci",
+      "obligation": "o2",
+      "by": "harriswekselblatt",
+      "subject": "sha256:d0d20884c8f445b383019ac880d48937e64ab9911271e2a2aee5550518839152"
+    }
+  ],
+  "deferrals": [
+    {
+      "obligation": "o1",
+      "obligation_digest": "sha256:547149be10cab1d2faf6e5ca23fbf6d5a1fca312cbda302db9aa84f8c5645030",
+      "subject": "sha256:d0d20884c8f445b383019ac880d48937e64ab9911271e2a2aee5550518839152",
+      "by": "harriswekselblatt",
+      "at": "2026-11-28T20:39:09.062Z",
+      "to": "ci-run",
+      "reason": "ci.defer_heavy: the rule marks this check \"defer\": \"ci\""
+    },
+    {
+      "obligation": "o2",
+      "obligation_digest": "sha256:d56a4eabab9a78235fb2b0476f59c31582a152a63eb25742f2ecaa8b25a2dcdd",
+      "subject": "sha256:d0d20884c8f445b383019ac880d48937e64ab9911271e2a2aee5550518839152",
+      "by": "harriswekselblatt",
+      "at": "2026-11-28T20:39:09.135Z",
+      "to": "ci-run",
+      "reason": "ci.defer_heavy: the test guard (block mode) runs in CI"
+    }
+  ]
+}
