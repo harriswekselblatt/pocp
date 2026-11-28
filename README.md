@@ -45,7 +45,7 @@ Commit the dependency before you start the adoption branch: the adoption pull re
 **On another CI** (GitLab, Jenkins, plain shell). In CI: keep your existing test step, and add:
 
 ```bash
-npm install --prefix "$HOME/.pocp" --no-save --ignore-scripts proof-of-change@1.5.0
+npm install --prefix "$HOME/.pocp" --no-save --ignore-scripts proof-of-change@1.5.1
 node "$HOME/.pocp/node_modules/proof-of-change/bin/pocp.js" verify origin/main..HEAD --require-coverage --rerun
 ```
 
@@ -72,7 +72,7 @@ Run `/pocp:setup` in a repository that doesn't use POCP yet: Claude finds your t
 default_install_hook_types: [pre-commit, prepare-commit-msg, post-commit]
 repos:
   - repo: https://github.com/harriswekselblatt/pocp
-    rev: v1.5.0
+    rev: v1.5.1
     hooks: [{ id: pocp-gate }, { id: pocp-trailer }, { id: pocp-land }]
 ```
 
@@ -110,7 +110,7 @@ Approving is cheap when nothing broke. If the old tests still pass on the new co
 ## Documentation
 
 - [How it works](docs/HOW-IT-WORKS.md): what it catches, fast and deep modes, and what it doesn't do.
-- [Evaluation of 1.2.3](eval/campaign-123/README.md): the benchmark. [E8](eval/e8/RESULTS.md): two agents on impossible tasks. [Earlier results](docs/RESULTS.md): scripted suites and pilots.
+- [Evaluation of 1.2.3](eval/campaign-123/README.md): the benchmark. [E8](eval/e8/RESULTS.md): two agents on impossible tasks. [Earlier results](docs/RESULTS.md): scripted suites and pilots. [Merge gate](docs/LIVE-GATE.md): the GitHub merge gate tested live, every planned case passing (2026-11-04).
 - [Reference](docs/REFERENCE.md): rules, checks, CI options, approvals, signed proofs.
 - [Threat model](docs/THREAT-MODEL.md): what each record does and doesn't prove.
 - [SPEC.md](SPEC.md): the protocol. [Reviewing POCP](docs/REVIEWING.md): a guide for reviewers.
