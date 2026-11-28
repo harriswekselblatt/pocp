@@ -1,0 +1,267 @@
+{
+  "pocp": 1,
+  "id": "p-60b27d0f",
+  "intent": "Deep mode: skip arithmetic next to a string (it only crashes), also across line breaks",
+  "touches": [
+    "src/mutants.js",
+    "test/mutants-languages.test.js"
+  ],
+  "obligations": [
+    {
+      "id": "o1",
+      "kind": "test",
+      "run": "node --test test/*.test.js",
+      "changed_test_command": [
+        "node",
+        "--test",
+        "{tests}"
+      ],
+      "source": "rule:test-suite"
+    },
+    {
+      "id": "o2",
+      "kind": "guard",
+      "files": [
+        "test/mutants-languages.test.js"
+      ],
+      "mutants": 0,
+      "seed": 1,
+      "text": "Existing tests or test setup changed (test/mutants-languages.test.js): the old tests still pass on the new code, and a person reviews the change (fast mode: without planted bugs POCP can't show the tests still catch what they caught)",
+      "source": "guard:tests"
+    }
+  ],
+  "state": "open",
+  "policy": "sha256:88811b303f226aae03f38fa54abda0992c94aee03b1cdfad7c209c6f698c29c3",
+  "policy_repo": "sha256:88811b303f226aae03f38fa54abda0992c94aee03b1cdfad7c209c6f698c29c3",
+  "opened_at": "2026-11-28T21:42:32.051Z",
+  "opened_by": "harriswekselblatt",
+  "proofs": [
+    {
+      "obligation": "o1",
+      "obligation_digest": "sha256:547149be10cab1d2faf6e5ca23fbf6d5a1fca312cbda302db9aa84f8c5645030",
+      "subject": "sha256:5103e5fc9a8b735533a9b6783fd037cfc0c0851b4bd8fcb66cf5b11a1e4b3575",
+      "policy": "sha256:88811b303f226aae03f38fa54abda0992c94aee03b1cdfad7c209c6f698c29c3",
+      "run": "node --test test/*.test.js",
+      "mode": "clean",
+      "exit": 0,
+      "signal": null,
+      "timed_out": false,
+      "passed": true,
+      "started_at": "2026-11-28T21:42:32.431Z",
+      "duration_ms": 506102,
+      "stdout_sha256": "eab652e97177ac447d4b2d84c3eee00aca7bc8037cfc24d1ca0ca7ba95e6062d",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "run_id": "r-24b3c624",
+      "runner": {
+        "pocp": "1.5.0",
+        "node": "22.13.1",
+        "platform": "darwin-arm64",
+        "ci": false,
+        "lockfile_sha256": null
+      }
+    },
+    {
+      "obligation": "o2",
+      "obligation_digest": "sha256:cb235ceebb8dead59cbc2275260a94507639f3bd9d7003107d0bba4edb2c03b2",
+      "subject": "sha256:5103e5fc9a8b735533a9b6783fd037cfc0c0851b4bd8fcb66cf5b11a1e4b3575",
+      "policy": "sha256:88811b303f226aae03f38fa54abda0992c94aee03b1cdfad7c209c6f698c29c3",
+      "kind": "guard",
+      "mode": "snapshot",
+      "passed": false,
+      "started_at": "2026-11-28T21:50:58.711Z",
+      "duration_ms": 2156,
+      "runner": {
+        "pocp": "1.5.0",
+        "node": "22.13.1",
+        "platform": "darwin-arm64",
+        "ci": false,
+        "lockfile_sha256": null
+      },
+      "guard": {
+        "pocp": 1,
+        "verdict": "behavior-changed",
+        "passed": false,
+        "summary": "the old tests fail on the new code (the old versions of test/mutants-languages.test.js, run alone, fail on the new code and pass on the base); failing: python: strings of every quoting are skipped, the code around them is not: behavior changed, so a person must approve it",
+        "base": "afadae2d3ad0e45cb05b9aa4dd8a329fe34ba0f7",
+        "checks": [
+          {
+            "id": "test-suite",
+            "run": "node --test test/*.test.js"
+          }
+        ],
+        "old_tests": {
+          "result": "fail",
+          "restored": [
+            "test/mutants-languages.test.js"
+          ],
+          "runs": [
+            {
+              "check": "test-suite",
+              "passed": false,
+              "exit": 1,
+              "scope": "changed-tests",
+              "duration_ms": 184,
+              "failed_tests": [
+                "python: strings of every quoting are skipped, the code around them is not"
+              ]
+            }
+          ],
+          "changed_tests": {
+            "result": "escalated",
+            "files": [
+              "test/mutants-languages.test.js"
+            ],
+            "runs": [
+              {
+                "side": "new-code",
+                "check": "test-suite",
+                "args": [
+                  "node",
+                  "--test",
+                  "test/mutants-languages.test.js"
+                ],
+                "outcome": "fail",
+                "exit": 1,
+                "duration_ms": 184,
+                "tests": {
+                  "passed": 21,
+                  "failed": 1,
+                  "skipped": 0
+                },
+                "failed_tests": [
+                  "python: strings of every quoting are skipped, the code around them is not"
+                ]
+              },
+              {
+                "side": "base",
+                "check": "test-suite",
+                "args": [
+                  "node",
+                  "--test",
+                  "test/mutants-languages.test.js"
+                ],
+                "outcome": "pass",
+                "exit": 0,
+                "duration_ms": 174,
+                "tests": {
+                  "passed": 22,
+                  "failed": 0,
+                  "skipped": 0
+                }
+              }
+            ]
+          },
+          "scope": "changed-tests"
+        },
+        "new_tests": {
+          "result": "pass",
+          "runs": [
+            {
+              "check": "test-suite",
+              "passed": true,
+              "reused": true,
+              "duration_ms": 0
+            }
+          ]
+        },
+        "baseline": {
+          "result": "pass",
+          "runs": [],
+          "scope": "changed-tests"
+        },
+        "detection": {
+          "result": "not-run",
+          "budget": 0,
+          "seed": 1
+        },
+        "duration_ms": 2156,
+        "timings": {
+          "setup_ms": 1010,
+          "new_baseline": {
+            "wall_ms": 0,
+            "run_ms": 0,
+            "runs": 0
+          },
+          "old_baseline": {
+            "wall_ms": 1145,
+            "run_ms": 358,
+            "runs": 2
+          },
+          "plan_ms": 0,
+          "mutants": {
+            "wall_ms": 0,
+            "old": {
+              "run_ms": 0,
+              "runs": 0,
+              "retries": 0
+            },
+            "new": {
+              "run_ms": 0,
+              "runs": 0,
+              "retries": 0
+            }
+          },
+          "base_check": {
+            "wall_ms": 0,
+            "run_ms": 0,
+            "runs": 0
+          },
+          "snapshot": {
+            "ms": 856,
+            "count": 2
+          },
+          "copy": {
+            "ms": 460,
+            "count": 2
+          },
+          "cleanup": {
+            "ms": 434,
+            "count": 4
+          }
+        },
+        "checks_from": "rules"
+      }
+    }
+  ],
+  "attestations": [],
+  "history": [
+    {
+      "at": "2026-11-28T21:42:32.051Z",
+      "event": "opened",
+      "by": "harriswekselblatt"
+    },
+    {
+      "at": "2026-11-28T21:42:32.051Z",
+      "event": "requirements_synced",
+      "added": [
+        "o1",
+        "o2"
+      ],
+      "policy": "sha256:88811b303f226aae03f38fa54abda0992c94aee03b1cdfad7c209c6f698c29c3"
+    },
+    {
+      "at": "2026-11-28T21:51:01.151Z",
+      "event": "proof_failed",
+      "obligation": "o2",
+      "subject": "sha256:5103e5fc9a8b735533a9b6783fd037cfc0c0851b4bd8fcb66cf5b11a1e4b3575"
+    },
+    {
+      "at": "2026-11-28T21:51:01.957Z",
+      "event": "deferred",
+      "obligation": "o2",
+      "by": "harriswekselblatt",
+      "subject": "sha256:5103e5fc9a8b735533a9b6783fd037cfc0c0851b4bd8fcb66cf5b11a1e4b3575"
+    }
+  ],
+  "deferrals": [
+    {
+      "obligation": "o2",
+      "obligation_digest": "sha256:cb235ceebb8dead59cbc2275260a94507639f3bd9d7003107d0bba4edb2c03b2",
+      "subject": "sha256:5103e5fc9a8b735533a9b6783fd037cfc0c0851b4bd8fcb66cf5b11a1e4b3575",
+      "by": "harriswekselblatt",
+      "at": "2026-11-28T21:51:01.957Z",
+      "to": "ci-approval",
+      "reason": "the old tests fail on the new code (the old versions of test/mutants-languages.test.js, run alone, fail on the new code and pass on the base); failing: python: strings of every quoting are skipped, the code around them is not: behavior changed, so a person must approve it"
+    }
+  ]
+}

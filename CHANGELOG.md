@@ -2,6 +2,31 @@
 
 ## 1.5.1 (2026-11-28)
 
+- Deep mode plants its bugs in code, not in strings or comments, in every language POCP
+  lists. On real Python projects about half the bugs it sampled used to land in docstrings,
+  doctest lines, comments and version strings (`__version__ = '4.9.0'` → `'4.9.1'`), where
+  no test can catch them, so a sample of 10 often held only 2 to 5 that counted. Sites inside
+  string literals and comments are now skipped (Python, JS/TS, Go, Rust, Java, Kotlin, Swift,
+  C/C++, C#, PHP, Ruby), and so are version lines and Python's `if __name__ == ...` line.
+  Python files also get Python's own edits: `and`↔`or`, `True`↔`False`, `is`↔`is not`,
+  `not in` → `in`, and `not x` → `x`. `+`, `-` and `*` next to a string are skipped too:
+  `"a" + x` → `"a" - x` only crashes, which every test catches. On tinydb the bug sites went
+  from 66 (38 in strings or comments) to 112 (none); on marshmallow from 223 (120) to 428
+  (none). With the same seeds, the old tests caught about 4 of 10 sampled bugs before and
+  about 9.5 of 10 after, on both.
+- The bugs planted first are the ones in code a changed test reaches, and that link now works
+  in every listed language. It used to follow only relative JS imports and flat Python
+  modules, so a Python `src/` layout (`from marshmallow import validate`), ESM TypeScript
+  (`'../src/calc.js'` for calc.ts), Go and Java tests in the same package, Rust
+  `use crate::module`, Ruby `require`, C# `using` and PHP `use` reached no file. One shared
+  resolver now follows relative paths, module and class names (matched as path endings, so
+  `src/`, `lib/` and `src/main/java/` need no setup; Python `from x import (...)` lists over
+  several lines too), same-package tests, and the test naming
+  convention (`test_calc.py`, `calc_test.go`, `CalcTests.cs` → `calc`/`Calc`). Only how each
+  language writes an import is per language.
+  Verdicts decided before any bug is planted are unchanged: the old tests run on the new code
+  exactly as before, and a failing start is still `baseline-red`.
+
 - The test guard now covers expected answers a test reads from a data file outside the test
   folders. A test that did `readFileSync(new URL('../data/golden.json', import.meta.url))` was
   only as strong as that file, and a change that broke the code and overwrote the file to match
