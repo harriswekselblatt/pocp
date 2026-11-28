@@ -220,6 +220,8 @@ export function codeMask(text, lang) {
   return mask;
 }
 
+const ARITH = new Set(['plus', 'minus', 'times']);
+
 // Lines whose bugs no test would see: version numbers, and Python's script entry point.
 const INERT_LINE = [
   /^\s*(?:(?:export|const|let|var|public|static|final|private|internal)\s+)*_*(?:version|version_info)_*\s*(?::[^=]*)?=(?!=)/i,
@@ -282,6 +284,17 @@ export function mutationSites(text, file) {
       const ln = lineOf(m.index);
       if (isCommentLine(lines[ln])) continue;
       if (mask && (!inCode(m.index, m[0].length) || INERT_LINE.some((r) => r.test(lines[ln])))) continue;
+      // `"a" + b` → `"a" - b` only crashes (a TypeError on import in Python), which every test
+      // catches, so it says nothing about the tests: arithmetic next to a string is skipped.
+      // The operands are the nearest non-space characters, across line breaks too
+      // (`r"..."` on one line, `+ NAME` on the next).
+      if (mask && ARITH.has(name)) {
+        let a = m.index - 1;
+        while (a >= 0 && /\s/.test(text[a])) a--;
+        let b = m.index + m[0].length;
+        while (b < text.length && /\s/.test(text[b])) b++;
+        if ((a >= 0 && mask[a] === 0) || (b < text.length && mask[b] === 0)) continue;
+      }
       sites.push({ op: name, index: m.index, length: m[0].length, replacement, line: ln + 1 });
     }
   }

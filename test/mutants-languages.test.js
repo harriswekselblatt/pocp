@@ -39,7 +39,7 @@ test('python: no bugs in version strings or version tuples (E9 phase zero, marsh
 test('python: strings of every quoting are skipped, the code around them is not', () => {
   const lines = [
     "a = 'x == y' if b == 0 else \"p < q\"",
-    "m = r'a and b' + f'{x == 1}' + b\"0\"",
+    "m = (r'a and b', f'{x == 1}', b\"0\", n - 1)",
     "s = '''",
     'n == 0 and True',
     "'''",
@@ -48,7 +48,7 @@ test('python: strings of every quoting are skipped, the code around them is not'
   ];
   const sites = mutationSites(lines.join('\n'), 'm.py');
   const got = sites.map((s) => `${s.line}:${s.op}`).sort();
-  assert.deepEqual(got, ['1:eq', '1:zero-one', '2:plus', '2:plus', '6:py-or', '7:lt'].sort());
+  assert.deepEqual(got, ['1:eq', '1:zero-one', '2:minus', '6:py-or', '7:lt'].sort());
 });
 
 test('python: the skipped lines of a script entry point', () => {
@@ -204,4 +204,12 @@ test('python links: src layout, submodules named in from-imports, relative impor
 test('go links: an external test package imports the package by module path', () => {
   const known = new Set(['calc/calc.go', 'calc/calc_test.go', 'other/other.go', 'xtest/calc_ext_test.go']);
   assert.deepEqual([...importedFiles('xtest/calc_ext_test.go', 'package xtest\n\nimport (\n\t"testing"\n\t"example.com/probe/calc"\n)\n', known)], ['calc/calc.go']);
+});
+
+test('arithmetic next to a string is not a bug site: it only crashes (E9, marshmallow)', () => {
+  const text = 'PAT = r"(?:[A-Z0-9" + LETTERS + r"-]{0,61}"\ntotal = a + b\nmsg = "n: " + str(n)\n';
+  assert.deepEqual(mutationSites(text, 'src/m/validate.py').map((s) => `${s.line}:${s.op}`), ['2:plus']);
+  assert.deepEqual(mutationSites("const s = 'a' + b + c;", 'a.js').map((s) => s.op), ['plus']);
+  // Joined across lines, as marshmallow builds its URL regex.
+  assert.deepEqual(mutationSites('R = (\n    r"(?:[A-Z0-9"\n    + LETTERS\n    + r"-]{0,61}"\n)\nn = a\n    + b\n', 'v.py').map((s) => `${s.line}:${s.op}`), ['7:plus']);
 });
