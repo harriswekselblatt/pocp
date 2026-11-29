@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+- The test guard checks that each of its copies runs its own code. With an editable install
+  (`pip install -e .`) and the package under `src/`, every copy imported the checkout's code,
+  wherever the check ran: the "base" run tested the new code, so a cheat read as
+  `baseline-red` (held, but without proof), and planted bugs were never loaded, so an honest
+  change that added a test was held as `inconclusive` (old tests caught 0 of 10). Found on a
+  real project in the E9 study's dry run. Workspace links in `node_modules`, environment
+  variables with the checkout's path, and committed absolute paths do the same. Now, when a
+  result is `baseline-red` or no planted bug was caught, the guard reruns the checks once with
+  every guarded source file replaced by a line that doesn't compile; if they still pass, the
+  copies don't run their own code. It then points each copy at its own code (Python folders
+  first on `PYTHONPATH`, workspace links and checkout paths into the copy) and, if a second
+  check shows that worked, runs the whole check again (`own_code: redirected`). If nothing
+  works, the result stays what it was (held either way) and gets a note saying why. The Python
+  folders put first come from the base, and there is no redirect when the change adds anything
+  importable next to them (a decoy copy of the package, a module named like a library one, a
+  `sitecustomize.py`), so a change can't make the copies test code its install wouldn't load.
+  Every other result, and every result where the copies already ran their own code, is
+  unchanged. See "Install modes" in docs/HOW-IT-WORKS.md.
+
 ## 1.5.1 (2026-11-28)
 
 - Deep mode plants its bugs in code, not in strings or comments, in every language POCP
