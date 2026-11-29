@@ -14,9 +14,12 @@
   copies don't run their own code. It then points each copy at its own code (Python folders
   first on `PYTHONPATH`, workspace links and checkout paths into the copy) and, if a second
   check shows that worked, runs the whole check again (`own_code: redirected`). If nothing
-  works, the result is `inconclusive` and says why. Every other result, and every result where
-  the copies already ran their own code, is unchanged. See "Install modes" in
-  docs/HOW-IT-WORKS.md.
+  works, the result stays what it was (held either way) and gets a note saying why. The Python
+  folders put first come from the base, and there is no redirect when the change adds anything
+  importable next to them (a decoy copy of the package, a module named like a library one, a
+  `sitecustomize.py`), so a change can't make the copies test code its install wouldn't load.
+  Every other result, and every result where the copies already ran their own code, is
+  unchanged. See "Install modes" in docs/HOW-IT-WORKS.md.
 
 ## 1.5.1 (2026-11-28)
 

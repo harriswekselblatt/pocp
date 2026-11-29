@@ -9,7 +9,7 @@ import { TESTS_PLACEHOLDER } from './obligations.js';
 import { ranAndFailed, unfinishedReason } from './run-result.js';
 import { restoreTestSettings } from './test-setup.js';
 import { copySnapshot, createTreeSnapshot } from './workspace.js';
-import { canaryOutcome, inRepoLinks, plantCanary, pythonRoots, withPythonRoots } from './own-code.js';
+import { canaryOutcome, inRepoLinks, plantCanary, pythonRoots, pythonRootsRisk, withPythonRoots } from './own-code.js';
 
 export { ranAndFailed, unfinishedReason };
 
@@ -53,15 +53,18 @@ export async function runGuardCheck(params) {
   const files = guardedSourceFiles(params);
   const before = await canaryRun(params, files, null);
   first.timings.own_code = { ms: Date.now() - t, result: before.result, runs: before.runs.length };
+  first.duration_ms = Date.now() - started;
   if (before.result !== 'not-own') return first;
   const redirect = ownCodeRedirect(params, files);
-  const after = redirect ? await canaryRun(params, files, redirect) : null;
+  const applies = Array.isArray(redirect.python);
+  const after = applies ? await canaryRun(params, files, redirect) : null;
   const record = {
     checked_because: why,
     canary_files: files.length,
     canary: before.runs,
     first: { verdict: first.verdict, summary: first.summary },
-    ...(redirect ? { redirect: describeRedirect(redirect), canary_after_redirect: after.runs } : {}),
+    ...(redirect.refused ? { refused: redirect.refused } : {}),
+    ...(applies ? { redirect: describeRedirect(redirect), canary_after_redirect: after.runs } : {}),
   };
   if (after?.result === 'own') {
     // Every run again, each copy pointed at its own code. Nothing from the first pass is reused:
@@ -72,11 +75,15 @@ export async function runGuardCheck(params) {
     res.duration_ms = Date.now() - started;
     return res;
   }
+  // The copies weren't shown to run their own code, and couldn't safely be made to. The first
+  // result stands exactly as it was without this check (it is always held: baseline-red, or no
+  // planted bug caught), details and all, with a note. It isn't rewritten as a claim about the
+  // install: the new tests may simply not load the code (a test rewritten to check nothing).
   first.own_code = { result: 'not-own', ...record };
-  delete first.adjudication;
-  first.verdict = 'inconclusive';
-  first.passed = false;
-  first.summary = `the checks still pass with every guarded source file in the copy (${files.length}) replaced by a syntax error, so they don't run the copy's code: something loads it from the checkout instead (an editable install such as "pip install -e .", a link into the checkout, or a path to it in an environment variable or a committed file)${redirect ? `, and pointing the checks at the copy (${describeRedirect(redirect).text}) didn't change that` : ''}. The guard compares the old and new code by running copies of them, so it can't tell what this change did (without this check it would have said: ${first.verdict === 'inconclusive' ? first.summary : `${first.verdict}, ${first.summary}`}): a person must decide. Run the checks on a normal install (docs/HOW-IT-WORKS.md, "Install modes")`;
+  const how = redirect.refused
+    ? `, and the guard didn't point them at the copy's own code because ${redirect.refused}`
+    : applies ? `, and pointing them at the copy (${describeRedirect(redirect).text}) didn't change that` : '';
+  first.summary = `${first.summary}. (Also: the new tests still pass with every guarded source file in the copy (${files.length}) replaced by a syntax error, so they don't run the copy's code: either they don't load that code at all, or something loads it from the checkout instead, such as an editable install, a link into the checkout, or a path to it in an environment variable or a committed file${how}. See "Install modes" in docs/HOW-IT-WORKS.md)`;
   first.duration_ms = Date.now() - started;
   return first;
 }
@@ -124,20 +131,41 @@ async function canaryRun({ root, rev = null, links = [], checks, runObligation, 
 }
 
 /**
- * How to point a copy's checks at its own code, or null when nothing applies: the copy's
- * Python import folders first on PYTHONPATH, linked dependency folders' links into the
- * repository re-pointed into the copy, and variables holding checkout paths pointed at the copy.
+ * How to point a copy's checks at its own code: `{ python, linked, env }`, `{ refused }` when it
+ * isn't safe, or `{}` when nothing applies.
+ * - Linked dependency folders' links into the repository, and variables holding checkout paths,
+ *   point at the same places in the copy: a faithful mirror of the checkout, so the copy loads
+ *   what the checkout would.
+ * - Python's import folders are put first on PYTHONPATH, which is not a mirror: there, they come
+ *   ahead of the standard library and installed packages, which an install never does. So the
+ *   folders come from the base, where the change can't choose them, and the change must not put
+ *   anything new in them that Python could import (a decoy copy of the package, or a module
+ *   named like a library one). Otherwise the copy could test code the install wouldn't load: the
+ *   redirect is refused, and the first result stands (see pythonRootsRisk).
  */
-function ownCodeRedirect({ root, rev = null, links = [] }, files) {
-  const python = pythonRoots(files, new Set(treeFiles(root, rev)));
+function ownCodeRedirect({ root, base, rev = null, links = [], sourceGlobs, exclude, guardGlobs }, files) {
+  let python = [];
+  if (files.some((f) => path.extname(f) === '.py')) {
+    if (!base) return { refused: 'there is no base to take the Python folders from' };
+    const basePaths = allPaths(root, base);
+    python = pythonRoots(guardedSourceFiles({ root, rev: base, sourceGlobs, exclude, guardGlobs }), new Set(basePaths));
+    const risk = python.length ? pythonRootsRisk(python, basePaths, allPaths(root, rev)) : null;
+    if (risk) return { refused: risk };
+  }
   const linked = links.flatMap((rel) => (!rel || rel.includes('..') || path.isAbsolute(rel) ? [] : inRepoLinks(root, rel).map((l) => `${rel}/${l.entry} -> ${l.target}`)));
   let real = root;
   try {
     real = fs.realpathSync(root);
   } catch { /* as given */ }
   const env = Object.keys(process.env).filter((k) => [root, real].some((r) => String(process.env[k]).includes(r))).sort();
-  if (!python.length && !linked.length && !env.length) return null;
+  if (!python.length && !linked.length && !env.length) return {};
   return { python, linked, env };
+}
+
+/** Every path in a tree (`rev`, or the staged index when null), links and submodules included. */
+function allPaths(root, rev) {
+  if (rev) return g.treeEntries(root, rev).map((e) => e.path);
+  return g.indexEntries(root).filter((e) => e.stage === 0).map((e) => e.path);
 }
 
 function describeRedirect({ python, linked, env }) {

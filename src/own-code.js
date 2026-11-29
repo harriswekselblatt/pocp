@@ -85,6 +85,58 @@ export function pythonRoots(files, known) {
 }
 
 /**
+ * What Python could import directly from `root` (repository-relative, '.' for the top) in a
+ * tree given as its paths: a folder with an identifier's name (a package, or part of a namespace
+ * package) or a module file (.py, a compiled .pyc, an extension module). `name -> path`.
+ */
+const PY_MODULE_EXT = new Set(['.py', '.pyc', '.pyw', '.so', '.pyd']);
+const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
+export function pythonNamesUnder(paths, root) {
+  const names = new Map();
+  const prefix = root === '.' ? '' : `${root}/`;
+  for (const p of paths) {
+    if (prefix && !p.startsWith(prefix)) continue;
+    const rest = p.slice(prefix.length);
+    const slash = rest.indexOf('/');
+    const first = slash === -1 ? rest : rest.slice(0, slash);
+    let name = null;
+    if (slash !== -1) name = IDENT.test(first) ? first : null;
+    else if (PY_MODULE_EXT.has(path.posix.extname(first))) {
+      const stem = first.split('.')[0];
+      name = IDENT.test(stem) ? stem : null;
+    }
+    if (name && !names.has(name)) names.set(name, prefix + first);
+  }
+  return names;
+}
+
+/**
+ * Why putting `roots` first on Python's path could make a copy run code other than its own
+ * version of the base's packages, or null when it can't. The roots come from the base, so the
+ * change can't choose them; what the change can do is put something in them:
+ * - a new name directly in a root (a decoy package, or a module named like one from the standard
+ *   library or an installed package) would be found there first in the copy, but not where the
+ *   project is installed;
+ * - a name directly in two roots: the earlier root wins in the copy;
+ * - sitecustomize.py or usercustomize.py in a root runs at Python's start, before any test.
+ * `basePaths` and `newPaths` are every path in the base and new trees (links included).
+ */
+export function pythonRootsRisk(roots, basePaths, newPaths) {
+  const seen = new Map();
+  for (const root of roots) {
+    const before = pythonNamesUnder(basePaths, root);
+    const after = pythonNamesUnder(newPaths, root);
+    for (const [name, at] of after) {
+      if (name === 'sitecustomize' || name === 'usercustomize') return `${at} runs whenever Python starts`;
+      if (!before.has(name)) return `this change adds ${at}, which Python would find there first`;
+      if (seen.has(name)) return `${seen.get(name)} and ${at} have the same name, so one would hide the other`;
+      seen.set(name, at);
+    }
+  }
+  return null;
+}
+
+/**
  * The check's command with the copy's own Python import folders put first on PYTHONPATH, ahead
  * of anything an editable install adds. Built in the shell at run time from the folder the check
  * runs in, so it points at the right copy under every runner (the isolated runner runs a check
