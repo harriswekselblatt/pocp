@@ -59,6 +59,23 @@ Within the limits in [docs/THREAT-MODEL.md](THREAT-MODEL.md):
 
 "Goes to a person" means the change waits until a maintainer approves it with a label. With the `pocp` status that's a yellow wait, not a red ✗. In fast mode every test edit is reviewed. In deep mode an edit passes without review only when the sampled bugs show no loss, which is evidence, not a proof that the tests are as strong as before.
 
+## Install modes
+
+The test check runs your checks in copies of the project: the new code with the old tests, the base, and, in deep mode, copies with planted bugs. That only works if each copy runs the code inside it. Some installs make every copy load the code from your checkout instead, wherever the check runs:
+
+- **Python editable installs** (`pip install -e .`, `uv pip install -e .`, Poetry and PDM in development mode). The environment points Python at your checkout. With a `src/` layout nothing in the copy comes first; with the package at the top it happens only when the copy's folder isn't on Python's path (bare `pytest` with no `tests/__init__.py`, for example).
+- **Workspace links in `node_modules`** (npm, pnpm and yarn workspaces, `npm link`), or Composer path repositories in `vendor/`, when that folder is in `snapshot.link`.
+- **An environment variable with your checkout's path** (`PYTHONPATH=$GITHUB_WORKSPACE/src`, `NODE_PATH`, `RUBYLIB`, `BUNDLE_GEMFILE`, `CLASSPATH`).
+- **An absolute path committed in the project** (a Go `replace`, a Cargo path dependency, a Gradle included build), or a module installed from the checkout (a Maven module run alone, with its siblings from `~/.m2`). Relative paths are fine.
+
+POCP checks for this whenever a result could come from it (`baseline-red`, or deep mode's old tests catching none of the planted bugs): in a copy of the new code, where the checks just passed, it replaces every guarded source file with a line that doesn't compile, and runs the checks again. A copy that runs its own code fails. If they still pass, POCP points each copy at its own code (workspace links and checkout paths in the environment to the same places in the copy, and the base's Python folders first on `PYTHONPATH`), checks again, and if that worked runs the whole test check again that way. The result then says so (`own_code: redirected`). Results that don't depend on it, such as `behavior-changed`, are never affected.
+
+Putting folders first on `PYTHONPATH` puts them ahead of the standard library and installed packages too, which an install never does. So POCP takes those folders from the base, and doesn't redirect at all if the change adds anything Python could import directly in them (a new package or module next to yours, or a `sitecustomize.py`): a copy of your package hidden there, or a module named like a library one, would be loaded in the copies but not in your install.
+
+If it can't redirect, or the checks still pass afterwards, the result stays exactly what it was (`baseline-red`, or no bugs caught: held either way), with `own_code: not-own` and a note. The new tests may also pass without the code simply because they no longer load it.
+
+POCP can't redirect a committed absolute path or a module installed from the checkout. Under `--isolate` a check can't read the checkout at all, so an editable install there usually fails the checks outright. With the code under `src/`, any install (editable or `pip install .`) makes the copies load the installed code, so the simplest setup for the check is `PYTHONPATH=src` in the check's command (for example `PYTHONPATH=src python -m pytest`).
+
 ## What it doesn't do
 
 - It doesn't judge whether code is honest. Code written to pass the specific test inputs passes every mechanical check.
