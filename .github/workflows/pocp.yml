@@ -32,7 +32,10 @@
 # reporter's own code whether it would now turn the status green from the run already waiting
 # (status-report --predict-approval). If so, the rest of the job is skipped: nothing would
 # change. If not, or on any doubt, verify runs as before. That decides only whether verify runs;
-# the reporter decides the status, from GitHub's data, after this run completes.
+# the reporter decides the status, from GitHub's data, after this run completes. A
+# pocp-approve-tests or pocp-approve-workflow label added while this head's run is still going
+# doesn't cancel it: the label's run waits in the concurrency group for that run to finish, then
+# predicts from it.
 #
 # POCP_STATUS_LIVE (a repository variable, set by an admin; a pull request can't change it):
 # - unset: waiting and inconclusive still fail the job, as before, because "verify" is the
@@ -56,9 +59,14 @@ jobs:
     # ignored label event gets a group of its own, so it can't cancel or replace a real run.
     # Every run joins the group when its event arrives, approvals included (the prediction below
     # is a step of this job, not a job before it), so the newest event's run is the one left.
+    # Except pocp-approve-tests or pocp-approve-workflow added (with POCP_STATUS_LIVE), the two
+    # labels the reporter can apply to a finished run: its run waits for the run in progress to
+    # finish instead of cancelling it, then predicts from that run's result, so an early label
+    # doesn't throw away a verify that's nearly done. Any other event still cancels
+    # both the run in progress and a label run waiting behind it (a push, a removed label).
     concurrency:
       group: ${{ (vars.POCP_STATUS_LIVE != 'true' || ((github.event.action != 'labeled' && github.event.action != 'unlabeled') || startsWith(github.event.label.name, 'pocp-approve-')) && (github.event.action != 'edited' || github.event.changes.base)) && format('pocp-verify-{0}', github.event.pull_request.number) || format('pocp-ignored-{0}', github.run_id) }}
-      cancel-in-progress: true
+      cancel-in-progress: ${{ !(vars.POCP_STATUS_LIVE == 'true' && github.event.action == 'labeled' && (github.event.label.name == 'pocp-approve-tests' || github.event.label.name == 'pocp-approve-workflow')) }}
     runs-on: ubuntu-latest
     # A verify re-runs the checks once, at the head (about 5 minutes for this repo's test suite).
     timeout-minutes: 40

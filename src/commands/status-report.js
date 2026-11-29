@@ -19,7 +19,8 @@ export async function run({ flags, json }) {
   const gh = githubClient({ token: process.env.GH_TOKEN || process.env.GITHUB_TOKEN });
   if (flags['predict-approval']) {
     // A prediction for pocp.yml (skip re-running verify?), never a status: the reporter decides.
-    const p = await predictApproval(gh, { repository, sha, prNumber, baseConfig, workflowPath: flags.workflow || undefined, runId: process.env.GITHUB_RUN_ID, asAction: process.env.POCP_AS_ACTION === 'true', actionRef: process.env.POCP_ACTION_REF || null });
+    // A run of this head that still reads as underway is asked about again, for up to a minute.
+    const p = await predictApproval(gh, { repository, sha, prNumber, baseConfig, workflowPath: flags.workflow || undefined, runId: process.env.GITHUB_RUN_ID, asAction: process.env.POCP_AS_ACTION === 'true', actionRef: process.env.POCP_ACTION_REF || null, attempts: 7, delayMs: 10_000 });
     if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `skip=${p.skip}\n`);
     out(json, p, `${p.skip ? 'verify needn\'t run' : 'verify runs'} (${p.reason})`);
     return EXIT.ok;
