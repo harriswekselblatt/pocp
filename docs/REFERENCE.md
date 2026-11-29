@@ -184,7 +184,7 @@ Proofs are signed with `ssh-keygen` (the same mechanism git uses for SSH commit 
 ```bash
 pocp upgrade --dry-run     # what would change; changes nothing
 pocp upgrade               # the latest release on npm
-pocp upgrade --to 1.5.1    # a release you choose (no registry lookup)
+pocp upgrade --to 1.5.2    # a release you choose (no registry lookup)
 ```
 
 `pocp upgrade` moves a repository to a newer release:
@@ -198,7 +198,7 @@ It installs first, so a failed install (offline, say) leaves everything else as 
 
 **The pull request needs approvals.** Re-pinned workflows are a CI change, so the pull request needs `pocp-approve-workflow` (from a maintainer who isn't its author, by default) and `pocp-approve-policy`. That is intended: an upgrade changes what judges your code. In local mode nothing in CI approves it: workflow files left on disk by `pocp ci off` are re-pinned too, so they stay current if you turn CI back on, but they don't run.
 
-**From 1.4.0 or older**, which have no `upgrade`: install the new release yourself (`npm install --save-dev proof-of-change@1.5.1`, or `npm install -g proof-of-change@1.5.1`), then, on GitHub, `npx pocp init --github --force` to bring in this release's new workflow steps (the verdict, approval-record and prediction steps) and re-pin them. `--force` rewrites `pocp.yml`: put back your ▶ toolchain and `install:` lines, and add `--no-live` if you keep the `pocp` status off. The pull request needs `pocp-approve-policy` and `pocp-approve-workflow`. In local mode, installing is all. Later upgrades are `npx pocp upgrade`.
+**From 1.4.0 or older**, which have no `upgrade`: install the new release yourself (`npm install --save-dev proof-of-change@1.5.2`, or `npm install -g proof-of-change@1.5.2`), then, on GitHub, `npx pocp init --github --force` to bring in this release's new workflow steps (the verdict, approval-record and prediction steps) and re-pin them. `--force` rewrites `pocp.yml`: put back your ▶ toolchain and `install:` lines, and add `--no-live` if you keep the `pocp` status off. The pull request needs `pocp-approve-policy` and `pocp-approve-workflow`. In local mode, installing is all. Later upgrades are `npx pocp upgrade`.
 
 ### Knowing a release is out
 
