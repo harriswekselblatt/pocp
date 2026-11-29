@@ -207,6 +207,8 @@ test('mutants start while the old-tests baseline runs, within the job limit, and
 // own, the only key the frozen guard doesn't have, and they count exactly the guard's work.
 test('the per-phase timings are the only addition, and they account for every run, copy and snapshot', async () => {
   const bucketOf = (log) => {
+    // The own-code check's canary runs (src/own-code.js), after a baseline-red or nothing caught.
+    if (/-own-code-/.test(log)) return 'own_code';
     // Fast mode's changed-tests runs, on the new code or the base, are part of the old-tests baseline.
     if (/-changed-/.test(log)) return 'old_baseline';
     if (/-m\d+-old-/.test(log)) return 'mutants.old';
@@ -251,6 +253,12 @@ test('the per-phase timings are the only addition, and they account for every ru
       assert.deepEqual(Object.keys(b).filter((k) => !(k in a)), ['timings'], `${name}: timings is the one new key`);
     }
     const t = b.timings;
+    // Canary runs make their own snapshot and come after the guard's own bookkeeping: counted apart.
+    if (seen.own_code) {
+      assert.equal(t.own_code?.runs, seen.own_code.runs, `${name}: own-code runs`);
+      assert.equal(t.own_code.result, 'own', `${name}: the copies ran their own code`);
+      delete seen.own_code;
+    } else assert.equal(t.own_code, undefined, `${name}: no own-code check`);
     for (const [k, v] of Object.entries(seen)) {
       assert.ok(!k.startsWith('unknown'), `${name}: a run the test can't place (${k})`);
       assert.equal(get(t, k).runs, v.runs, `${name}: ${k} runs`);

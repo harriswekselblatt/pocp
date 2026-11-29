@@ -9,6 +9,7 @@ import { TESTS_PLACEHOLDER } from './obligations.js';
 import { ranAndFailed, unfinishedReason } from './run-result.js';
 import { restoreTestSettings } from './test-setup.js';
 import { copySnapshot, createTreeSnapshot } from './workspace.js';
+import { canaryOutcome, inRepoLinks, plantCanary, pythonRoots, withPythonRoots } from './own-code.js';
 
 export { ranAndFailed, unfinishedReason };
 
@@ -40,7 +41,120 @@ export function retryLimit(limit, baselineMs) {
  * `rev` is the commit being judged, or null for the staged index. Each run gets its own fresh
  * copy, so nothing a check leaves behind affects another.
  */
-export async function runGuardCheck({
+export async function runGuardCheck(params) {
+  const started = Date.now();
+  const first = await guardOnce(params, null);
+  const why = ownCodeQuestion(first);
+  if (!why) return first;
+  // Does each copy run its own code? (src/own-code.js) Asked only for the verdicts a copy that
+  // loads the checkout's code produces; every other verdict already rests on runs that saw the
+  // copy's code (a planted bug caught, or base and new code disagreeing).
+  const t = Date.now();
+  const files = guardedSourceFiles(params);
+  const before = await canaryRun(params, files, null);
+  first.timings.own_code = { ms: Date.now() - t, result: before.result, runs: before.runs.length };
+  if (before.result !== 'not-own') return first;
+  const redirect = ownCodeRedirect(params, files);
+  const after = redirect ? await canaryRun(params, files, redirect) : null;
+  const record = {
+    checked_because: why,
+    canary_files: files.length,
+    canary: before.runs,
+    first: { verdict: first.verdict, summary: first.summary },
+    ...(redirect ? { redirect: describeRedirect(redirect), canary_after_redirect: after.runs } : {}),
+  };
+  if (after?.result === 'own') {
+    // Every run again, each copy pointed at its own code. Nothing from the first pass is reused:
+    // its new-code runs, shared with verify or proved before, ran the checkout's code too.
+    const res = await guardOnce({ ...params, known: undefined, onPass: undefined, share: undefined }, redirect);
+    res.own_code = { result: 'redirected', ...record };
+    res.summary = `${res.summary}. (The checks loaded the checkout's code instead of each copy's, so the guard pointed them at each copy's own code: ${describeRedirect(redirect).text})`;
+    res.duration_ms = Date.now() - started;
+    return res;
+  }
+  first.own_code = { result: 'not-own', ...record };
+  delete first.adjudication;
+  first.verdict = 'inconclusive';
+  first.passed = false;
+  first.summary = `the checks still pass with every guarded source file in the copy (${files.length}) replaced by a syntax error, so they don't run the copy's code: something loads it from the checkout instead (an editable install such as "pip install -e .", a link into the checkout, or a path to it in an environment variable or a committed file)${redirect ? `, and pointing the checks at the copy (${describeRedirect(redirect).text}) didn't change that` : ''}. The guard compares the old and new code by running copies of them, so it can't tell what this change did (without this check it would have said: ${first.verdict === 'inconclusive' ? first.summary : `${first.verdict}, ${first.summary}`}): a person must decide. Run the checks on a normal install (docs/HOW-IT-WORKS.md, "Install modes")`;
+  first.duration_ms = Date.now() - started;
+  return first;
+}
+
+/** Why a result needs the own-code check, or null. See runGuardCheck. */
+export function ownCodeQuestion(res) {
+  if (res.new_tests?.result !== 'pass') return null;
+  // The base run of a copy that loads the checkout tests the new code: a cheat reads as red at the base.
+  if (res.verdict === 'baseline-red') return 'baseline-red';
+  // Planted bugs in a copy that is never loaded are never caught.
+  if (res.verdict === 'inconclusive' && !res.unfinished && res.detection?.result === 'inconclusive' && res.detection.old_caught === 0) return 'no-planted-bug-caught';
+  return null;
+}
+
+/** The guarded source files of the code being judged: where bugs are planted, and the canary. */
+export function guardedSourceFiles({ root, rev = null, sourceGlobs = [], exclude = DEFAULT_EVAL_EXCLUDE, guardGlobs = { test: [], runner: [] } }) {
+  const notSource = [...exclude, ...(guardGlobs.test || []), ...(guardGlobs.runner || [])];
+  return treeFiles(root, rev)
+    .filter((p) => !g.isProofPath(p))
+    .filter((p) => SOURCE_EXT.has(path.extname(p)))
+    .filter((p) => sourceGlobs.some((gl) => matchGlob(p, gl)))
+    .filter((p) => !notSource.some((gl) => matchGlob(p, gl)))
+    .sort();
+}
+
+/**
+ * The checks on a copy of the new code (where they just passed) with `files` replaced by the
+ * canary, one at a time, stopping at the first that fails. See canaryOutcome.
+ */
+async function canaryRun({ root, rev = null, links = [], checks, runObligation, logPrefix = 'guard' }, files, redirect) {
+  if (!files.length) return { result: 'unknown', runs: [] };
+  const snap = createTreeSnapshot(root, rev, { links, ownLinks: Boolean(redirect) });
+  const runs = [];
+  try {
+    if (!plantCanary(snap.dir, files)) return { result: 'unknown', runs };
+    for (const ob of checks) {
+      const r = await runObligation(redirect ? redirected(ob, redirect) : ob, snap.dir, { logName: `${logPrefix}-own-code${redirect ? '-redirected' : ''}-${ob.id}`, ...(redirect ? { ownCode: true } : {}) });
+      runs.push({ check: ob.id, passed: r.passed, exit: r.exit, timed_out: r.timed_out || undefined, signal: r.signal || undefined, error: r.error || undefined, duration_ms: r.duration_ms });
+      if (ranAndFailed(r)) break;
+    }
+  } finally {
+    snap.cleanup();
+  }
+  return { result: canaryOutcome(runs), runs };
+}
+
+/**
+ * How to point a copy's checks at its own code, or null when nothing applies: the copy's
+ * Python import folders first on PYTHONPATH, linked dependency folders' links into the
+ * repository re-pointed into the copy, and variables holding checkout paths pointed at the copy.
+ */
+function ownCodeRedirect({ root, rev = null, links = [] }, files) {
+  const python = pythonRoots(files, new Set(treeFiles(root, rev)));
+  const linked = links.flatMap((rel) => (!rel || rel.includes('..') || path.isAbsolute(rel) ? [] : inRepoLinks(root, rel).map((l) => `${rel}/${l.entry} -> ${l.target}`)));
+  let real = root;
+  try {
+    real = fs.realpathSync(root);
+  } catch { /* as given */ }
+  const env = Object.keys(process.env).filter((k) => [root, real].some((r) => String(process.env[k]).includes(r))).sort();
+  if (!python.length && !linked.length && !env.length) return null;
+  return { python, linked, env };
+}
+
+function describeRedirect({ python, linked, env }) {
+  const parts = [
+    python.length ? `PYTHONPATH starts with the copy's ${python.map((p) => (p === '.' ? 'top folder' : `${p}/`)).join(' and ')}` : '',
+    linked.length ? `links into the repository point into the copy (${linked.slice(0, 3).join(', ')}${linked.length > 3 ? `, and ${linked.length - 3} more` : ''})` : '',
+    env.length ? `checkout paths in ${env.join(', ')} point at the copy` : '',
+  ].filter(Boolean);
+  return { python, linked, env, text: parts.join('; ') };
+}
+
+/** A check pointed at its copy's own Python folders (the variables are run's `ownCode`). */
+function redirected(ob, redirect) {
+  return redirect.python.length ? { ...ob, run: withPythonRoots(ob.run, redirect.python, ob.cwd || null) } : ob;
+}
+
+async function guardOnce({
   root,
   runObligation,
   base,
@@ -58,7 +172,7 @@ export async function runGuardCheck({
   known,
   onPass,
   share,
-}) {
+}, redirect) {
   const started = Date.now();
   // Where the guard's time goes (profiling only: nothing reads it to decide). `wall_ms` is
   // elapsed time for a phase, waits for a job slot included; `run_ms` sums the checks' own run
@@ -88,11 +202,12 @@ export async function runGuardCheck({
     }
   };
   const withCleanup = (s) => ({ dir: s.dir, cleanup: () => clock(timings.cleanup, s.cleanup) });
-  const snapshotOf = (rev_) => withCleanup(clock(timings.snapshot, () => createTreeSnapshot(root, rev_, { links })));
+  const snapshotOf = (rev_) => withCleanup(clock(timings.snapshot, () => createTreeSnapshot(root, rev_, { links, ownLinks: Boolean(redirect) })));
   const copyOf = (dir) => withCleanup(clock(timings.copy, () => copySnapshot(dir)));
   // Runs a check and adds its own run time to `bucket`. The result is returned unchanged.
+  // `redirect`: every run is pointed at its copy's own code (see runGuardCheck).
   const run = async (bucket, ob, dir, opts) => {
-    const r = await runObligation(ob, dir, opts);
+    const r = await (redirect ? runObligation(redirected(ob, redirect), dir, { ...opts, ownCode: true }) : runObligation(ob, dir, opts));
     bucket.run_ms += Number(r?.duration_ms) || 0;
     bucket.runs++;
     return r;
@@ -919,14 +1034,8 @@ export function importedFiles(testPath, text, known) {
  * source, and in files the changed tests import, come first; the rest tops up the budget.
  */
 export function mutationPlan({ root, base, rev, dir, changes, sourceGlobs, exclude, guardGlobs, mutants, seed }) {
-  const all = treeFiles(root, rev).filter((p) => !g.isProofPath(p));
-  const known = new Set(all);
-  const notSource = [...exclude, ...(guardGlobs.test || []), ...(guardGlobs.runner || [])];
-  const files = all
-    .filter((p) => SOURCE_EXT.has(path.extname(p)))
-    .filter((p) => sourceGlobs.some((gl) => matchGlob(p, gl)))
-    .filter((p) => !notSource.some((gl) => matchGlob(p, gl)))
-    .sort();
+  const known = new Set(treeFiles(root, rev).filter((p) => !g.isProofPath(p)));
+  const files = guardedSourceFiles({ root, rev, sourceGlobs, exclude, guardGlobs });
   const touched = g.changedLines(root, base, rev, files);
   const imported = new Set();
   for (const c of changes.filter((x) => x.kind === 'test')) {
