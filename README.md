@@ -45,7 +45,7 @@ Commit the dependency before you start the adoption branch: the adoption pull re
 **On another CI** (GitLab, Jenkins, plain shell). In CI: keep your existing test step, and add:
 
 ```bash
-npm install --prefix "$HOME/.pocp" --no-save --ignore-scripts proof-of-change@1.5.1
+npm install --prefix "$HOME/.pocp" --no-save --ignore-scripts proof-of-change@1.5.2
 node "$HOME/.pocp/node_modules/proof-of-change/bin/pocp.js" verify origin/main..HEAD --require-coverage --rerun
 ```
 
@@ -72,7 +72,7 @@ Run `/pocp:setup` in a repository that doesn't use POCP yet: Claude finds your t
 default_install_hook_types: [pre-commit, prepare-commit-msg, post-commit]
 repos:
   - repo: https://github.com/harriswekselblatt/pocp
-    rev: v1.5.1
+    rev: v1.5.2
     hooks: [{ id: pocp-gate }, { id: pocp-trailer }, { id: pocp-land }]
 ```
 
