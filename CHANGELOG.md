@@ -9,6 +9,11 @@
   held verdict could become `unfinished` (still held, never passed). Found in a review of the
   deep-mode change before 1.5.2.
 
+- Linking a Python test to the code it imports no longer slows down on a line of dots. A
+  `from` followed by tens of thousands of dots (inside a docstring is enough) took seconds to
+  read, with the same risk of timing out a running check. Module names are now read as words
+  joined by single dots. Found in the same review.
+
 - The test guard checks that each of its copies runs its own code. With an editable install
   (`pip install -e .`) and the package under `src/`, every copy imported the checkout's code,
   wherever the check ran: the "base" run tested the new code, so a cheat read as
