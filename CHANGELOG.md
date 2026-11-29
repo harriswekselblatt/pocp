@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Deep mode reads a big JavaScript or TypeScript file in linear time again. Telling a regex
+  literal from a division looked back at the word before each `/` by copying the file up to it,
+  so a 3,000-line file took seconds and a minified bundle over a minute. In verify, the old
+  tests are already running while the bugs are chosen, so a check could run out of time and a
+  held verdict could become `unfinished` (still held, never passed). Found in a review of the
+  deep-mode change before 1.5.2.
+
 - The test guard checks that each of its copies runs its own code. With an editable install
   (`pip install -e .`) and the package under `src/`, every copy imported the checkout's code,
   wherever the check ran: the "base" run tested the new code, so a cheat read as
