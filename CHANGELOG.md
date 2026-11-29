@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- Adding `pocp-approve-tests` (or `pocp-approve-workflow`) while a pull request's first verify is
+  still running no longer throws that verify away. The label event used to cancel the run in
+  progress and start a full verify from scratch, so an early approval cost a whole extra run
+  (about five minutes on POCP's own pull requests). With `POCP_STATUS_LIVE` on, the label's run
+  now waits for the run in progress to finish, then predicts from its result as it already did for
+  a label added after the run: a review-only wait turns green within a minute or so of the first
+  run ending, without a second verify. A push, a removed label, another approval or a retarget
+  still cancels both runs, and the label still counts only if a writer added it after the head's
+  first run started. The prediction also skips verify when the reporter would already set success
+  from a run that verified this head (two labels added at once, where the other label's run
+  verified with both, or `pocp-approve-workflow` added after a run that verified), and asks again
+  for up to a minute while the run it waited for still reads as underway. When the first run turns
+  out to need a full re-run anyway (a behaviour change, a policy approval), the label's verify
+  starts when that run ends rather than at once. Existing projects: bring the new
+  `cancel-in-progress` line into `pocp.yml` (edit it in, or `npx pocp init --github --force`).
+
 - The test guard checks that each of its copies runs its own code. With an editable install
   (`pip install -e .`) and the package under `src/`, every copy imported the checkout's code,
   wherever the check ran: the "base" run tested the new code, so a cheat read as

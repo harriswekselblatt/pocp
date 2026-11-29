@@ -291,7 +291,13 @@ re-run with it would find the same checks passing on the same code. A policy app
 taken this way (it changes which rules and signers judge the run), nor an inconclusive one (a
 check that didn't finish is decided by one that does). Without isolation, with `--ci-results`
 (which trusts what ran before verify), or with a custom `pocp-command`, there is no file, and an
-approval re-runs verify as before.
+approval re-runs verify as before. A `pocp-approve-tests` or `pocp-approve-workflow` label added
+while the head's first run is still going waits for that run in the concurrency group rather than cancelling it, and
+then the same rules apply: the label counts because a writer added it after that run started,
+and the run it waited for is the evidence. This never extends what a label covers: a push, a
+removed label, another approval or a retarget still cancels both runs, and the waiting label run
+reads the pull request afresh when it starts, so a label on a head that has since moved decides
+nothing.
 
 **Faster, trusting mode.** Running the tests first with `pocp ci-run` and passing
 `--ci-results` to verify skips the re-run of any check with a passing record. The tests run

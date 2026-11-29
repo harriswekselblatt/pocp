@@ -32,7 +32,9 @@
 # and the `approvable` step runs. Once the label is given by a writer, the trusted reporter
 # turns the status green from that run. On the label event, the first steps ask whether that is
 # now the case (the status action's predict-approval); if so, the rest of the job is skipped,
-# since it would decide nothing new. If not, or on any doubt, verify runs as before.
+# since it would decide nothing new. If not, or on any doubt, verify runs as before. A label
+# added while the head's first run is still going doesn't cancel that run: the label's run waits
+# for it to finish, then asks.
 name: pocp
 on:
   pull_request:
@@ -47,10 +49,15 @@ jobs:
     # One run per pull request state: a newer push or approval cancels the older run. An ignored
     # label event gets a group of its own, so it can't cancel or replace a real run. Every run
     # joins the group when its event arrives, approvals included (the prediction below is a step
-    # of this job), so the newest event's run is the one left.
+    # of this job), so the newest event's run is the one left. Except pocp-approve-tests or
+    # pocp-approve-workflow added (with POCP_STATUS_LIVE), the two labels the reporter can apply
+    # to a finished run: its run waits for the run in progress to finish instead of cancelling
+    # it, then predicts from that run's result, so an early label doesn't throw away a verify
+    # that's nearly done. Any other event still cancels both the run in progress and a
+    # label run waiting behind it (a push, a removed label).
     concurrency:
       group: ${{ (vars.POCP_STATUS_LIVE != 'true' || ((github.event.action != 'labeled' && github.event.action != 'unlabeled') || startsWith(github.event.label.name, 'pocp-approve-')) && (github.event.action != 'edited' || github.event.changes.base)) && format('pocp-verify-{0}', github.event.pull_request.number) || format('pocp-ignored-{0}', github.run_id) }}
-      cancel-in-progress: true
+      cancel-in-progress: ${{ !(vars.POCP_STATUS_LIVE == 'true' && github.event.action == 'labeled' && (github.event.label.name == 'pocp-approve-tests' || github.event.label.name == 'pocp-approve-workflow')) }}
     runs-on: ubuntu-latest
     # verify re-runs every required check once, at the head, plus the test guard when tests
     # change: allow for a few runs of your test suite, with margin.
