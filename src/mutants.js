@@ -194,7 +194,10 @@ export function codeMask(text, lang) {
       let a = i - 1;
       while (a >= 0 && (text[a] === ' ' || text[a] === '\t')) a--;
       const before = a < 0 ? '\n' : text[a];
-      const word = /[\w$]/.test(before) ? text.slice(0, a + 1).match(/[\w$]+$/)[0] : '';
+      // Walk back over the word only: slicing the file up to here for every `/` was quadratic.
+      let w = a;
+      while (w >= 0 && /[\w$]/.test(text[w])) w--;
+      const word = text.slice(w + 1, a + 1);
       if ('\n(,=:[!&|?{};+-*%<>~^'.includes(before) || REGEX_AFTER_WORD.has(word)) {
         let j = i + 1;
         let cls = false;

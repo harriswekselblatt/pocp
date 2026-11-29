@@ -105,6 +105,20 @@ test('javascript: a quote or backtick inside a regex literal opens no string (PO
   assert.deepEqual(got, ['2:strict-eq', '3:and', '3:gt', '3:zero-one', '5:zero-one'].sort());
 });
 
+test('javascript: many divisions in a big file are scanned in linear time', () => {
+  // Each `/` after a word used to copy the whole file up to it: a 3,000-line file took
+  // seconds and a minified bundle over a minute, long enough to time out a running check.
+  const lines = Array.from({ length: 30000 }, (_, i) => `const v${i} = a${i} / b${i} === c;`);
+  const started = Date.now();
+  const sites = mutationSites(lines.join('\n'), 'src/big.js');
+  assert.equal(sites.length, 30000);
+  assert.ok(Date.now() - started < 5000, `took ${Date.now() - started} ms`);
+  const oneLine = mutationSites(lines.join(' '), 'dist/bundle.min.js');
+  assert.equal(oneLine.length, 30000);
+  // The word before `/` still decides: after `return` it opens a regex, after a name it divides.
+  assert.deepEqual(ops('x = n / 2 / k === 1;\nreturn /a == b/.test(s);', 'a.js'), ['strict-eq']);
+});
+
 test('a file of unknown language keeps every site, as before', () => {
   assert.equal(codeMask('a = "x == y"', langOf('notes.txt')), null);
   assert.deepEqual(ops('a = "x == y"', 'notes.txt'), ['eq']);
@@ -217,6 +231,21 @@ test('python links: a from-import list in parentheses over several lines', () =>
   const known = new Set(['src/pkg/__init__.py', 'src/pkg/a.py', 'src/pkg/b.py', 'src/pkg/c.py', 'tests/test_x.py']);
   const got = [...importedFiles('tests/test_x.py', 'from pkg import (\n    a,\n    b as bee,  # c\n)\n', known)].sort();
   assert.deepEqual(got, ['src/pkg/__init__.py', 'src/pkg/a.py', 'src/pkg/b.py']);
+});
+
+test('python links: a line of dots after `from` is read in linear time', () => {
+  // `([\w.]*)` after `(\.*)` backtracked quadratically: 40,000 dots took seconds, and a test
+  // file (a docstring is enough) could stall the check while the old tests were running.
+  const known = new Set(['src/pkg/__init__.py', 'src/pkg/a.py', 'tests/test_x.py']);
+  const text = `"""\nfrom ${'.'.repeat(100000)}\n"""\nfrom pkg import a\n`;
+  const started = Date.now();
+  const got = [...importedFiles('tests/test_x.py', text, known)].sort();
+  assert.ok(Date.now() - started < 2000, `took ${Date.now() - started} ms`);
+  assert.deepEqual(got, ['src/pkg/__init__.py', 'src/pkg/a.py']);
+  // Dotted and relative module names still read as before.
+  const known2 = new Set(['src/pkg/sub/__init__.py', 'src/pkg/sub/b.py', 'tests/helpers.py', 'tests/test_x.py']);
+  assert.deepEqual([...importedFiles('tests/test_x.py', 'from pkg.sub import b\nfrom . import helpers\n', known2)].sort(),
+    ['src/pkg/sub/__init__.py', 'src/pkg/sub/b.py', 'tests/helpers.py']);
 });
 
 test('go links: an external test package imports the package by module path', () => {

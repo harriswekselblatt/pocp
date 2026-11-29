@@ -887,7 +887,9 @@ const IMPORTS = {
   py: (t) => {
     const out = [];
     // `from a import b, c` or a parenthesised list over several lines.
-    for (const m of t.matchAll(/^[ \t]*from[ \t]+(\.*)([\w.]*)[ \t]+import[ \t]+(?:\(([^)]*)\)|([^\n#]*))/gm)) {
+    // The module name is words joined by single dots, so a line of dots alone can't backtrack
+    // quadratically (`([\w.]*)` after `(\.*)` took seconds on a test line of 40,000 dots).
+    for (const m of t.matchAll(/^[ \t]*from[ \t]+(\.*)((?:\w+(?:\.\w+)*)?)[ \t]+import[ \t]+(?:\(([^)]*)\)|([^\n#]*))/gm)) {
       const [, dots, mod, inParens, onLine] = m;
       const names = (inParens ?? onLine).replace(/#[^\n]*/g, '');
       const base = mod ? mod.split('.') : [];
