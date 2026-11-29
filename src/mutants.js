@@ -61,6 +61,199 @@ export const OPERATORS = [
   ['zero-one', /\b0\b/g, '1'],
 ];
 
+// Python-only edits, used for .py files on top of OPERATORS. Each matches a keyword, so a
+// match is never part of a name, and each swaps one valid expression for another.
+export const PY_OPERATORS = [
+  ['py-and', /\band\b/g, 'or'],
+  ['py-or', /\bor\b/g, 'and'],
+  ['py-true', /\bTrue\b/g, 'False'],
+  ['py-false', /\bFalse\b/g, 'True'],
+  ['py-is-not', /\bis not\b/g, 'is'],
+  ['py-is', /\bis\b(?! not\b)/g, 'is not'],
+  ['py-not-in', /\bnot in\b/g, 'in'],
+  // `not x` → `x`; not the `not` of `is not` or `not in` (their own edits above).
+  ['py-not', /(?<!\bis )\bnot (?!in\b)/g, ''],
+];
+
+/**
+ * How each language writes comments and string literals, for `codeMask`. The scan is shared;
+ * only this table differs per language.
+ * - line: openers of comments that run to the end of the line.
+ * - block: [open, close] comments.
+ * - strings: { open, close = open, multiline, raw } in the order they are tried (longest
+ *   first). A string that can't span lines ends at the line's end even when unclosed, so a
+ *   misread quote (a Rust lifetime, an apostrophe in a regex) hides one line at most.
+ * - prefix: letters that may stand before a quote and belong to the string (Python r"", f"").
+ * - template: JS template literals, whose `${...}` parts are code.
+ * - regex: JS regex literals (`/'/g`), read as strings so a quote or backtick inside one
+ *   doesn't start a string. A `/` starts one where a value is expected (after `(`, `,`, `=`,
+ *   an operator, `return`, ... or at a line's start) and the literal ends on the same line.
+ * - chars: Rust char literals ('a', '\n', '"'), told apart from lifetimes ('a).
+ */
+const DQ = { open: '"' };
+const SQ = { open: "'" };
+const C_LIKE = { line: ['//'], block: [['/*', '*/']] };
+export const LANG_SYNTAX = {
+  py: { line: ['#'], block: [], strings: [{ open: '"""', multiline: true }, { open: "'''", multiline: true }, DQ, SQ], prefix: /[rRbBuUfF]/ },
+  js: { ...C_LIKE, strings: [DQ, SQ], template: true, regex: true },
+  java: { ...C_LIKE, strings: [{ open: '"""', multiline: true }, DQ, SQ] },
+  kt: { ...C_LIKE, strings: [{ open: '"""', multiline: true, raw: true }, DQ, SQ] },
+  swift: { ...C_LIKE, strings: [{ open: '"""', multiline: true }, DQ] },
+  c: { ...C_LIKE, strings: [DQ, SQ] },
+  cs: { ...C_LIKE, strings: [{ open: '"""', multiline: true, raw: true }, { open: '@"', close: '"', multiline: true, raw: true }, { open: '$@"', close: '"', multiline: true, raw: true }, { open: '@$"', close: '"', multiline: true, raw: true }, DQ, SQ] },
+  go: { ...C_LIKE, strings: [{ open: '`', multiline: true, raw: true }, DQ, SQ] },
+  // No single quotes: 'a is a lifetime as often as a char.
+  rs: { ...C_LIKE, strings: [{ open: 'r#"', close: '"#', multiline: true, raw: true }, { open: 'r"', close: '"', multiline: true, raw: true }, { open: '"', multiline: true }], chars: true },
+  rb: { line: ['#'], block: [['\n=begin', '\n=end']], strings: [DQ, SQ] },
+  php: { line: ['//', '#'], block: [['/*', '*/']], strings: [DQ, SQ] },
+};
+const REGEX_AFTER_WORD = new Set(['return', 'typeof', 'case', 'in', 'of', 'delete', 'void', 'throw', 'new', 'yield', 'await', 'else', 'do']);
+const EXT_LANG = {
+  '.py': 'py',
+  '.js': 'js', '.mjs': 'js', '.cjs': 'js', '.ts': 'js', '.tsx': 'js', '.jsx': 'js', '.mts': 'js', '.cts': 'js',
+  '.java': 'java', '.kt': 'kt', '.swift': 'swift', '.c': 'c', '.cc': 'c', '.cpp': 'c', '.h': 'c',
+  '.cs': 'cs', '.go': 'go', '.rs': 'rs', '.rb': 'rb', '.php': 'php',
+};
+
+/** The language of a file name, as a key of LANG_SYNTAX, or null. */
+export function langOf(file) {
+  return file ? EXT_LANG[path.extname(String(file)).toLowerCase()] || null : null;
+}
+
+/**
+ * For each character of `text`, 1 if it is code and 0 if it is inside a string literal or a
+ * comment. A bug planted in a string or a comment changes nothing a test can see (docstrings,
+ * doctest lines, messages, version strings), so those sites are left out.
+ * Returns null for a language it doesn't know: then every site is kept, as before.
+ */
+export function codeMask(text, lang) {
+  const syn = LANG_SYNTAX[lang];
+  if (!syn) return null;
+  const n = text.length;
+  const mask = new Uint8Array(n).fill(1);
+  const blank = (a, b) => mask.fill(0, a, Math.min(b, n));
+  const strings = syn.strings;
+  // The end of a string whose opener ends at `j`.
+  const stringEnd = (j, s) => {
+    const close = s.close || s.open;
+    while (j < n) {
+      if (!s.raw && text[j] === '\\') { j += 2; continue; }
+      if (!s.multiline && text[j] === '\n') return j;
+      if (text.startsWith(close, j)) return j + close.length;
+      j++;
+    }
+    return n;
+  };
+  // The end of template-literal text starting at `j`: at the closing backtick (template done)
+  // or just after a `${` (code follows).
+  const templateText = (j) => {
+    while (j < n) {
+      if (text[j] === '\\') { j += 2; continue; }
+      if (text[j] === '`') return { end: j + 1, open: false };
+      if (text[j] === '$' && text[j + 1] === '{') return { end: j + 2, open: true };
+      j++;
+    }
+    return { end: n, open: false };
+  };
+  const templates = []; // for each open `${`, the brace depth inside it
+  let i = 0;
+  scan: while (i < n) {
+    const ch = text[i];
+    for (const lc of syn.line) {
+      if (text.startsWith(lc, i)) {
+        const nl = text.indexOf('\n', i);
+        const e = nl === -1 ? n : nl;
+        blank(i, e);
+        i = e;
+        continue scan;
+      }
+    }
+    for (const [open, close] of syn.block) {
+      if (text.startsWith(open, i) || (open[0] === '\n' && i === 0 && text.startsWith(open.slice(1), 0))) {
+        const at = text.indexOf(close, i + 1);
+        const e = at === -1 ? n : at + close.length;
+        blank(i, e);
+        i = e;
+        continue scan;
+      }
+    }
+    for (const s of strings) {
+      if (text.startsWith(s.open, i)) {
+        let start = i;
+        if (syn.prefix) {
+          while (start > 0 && i - start < 2 && syn.prefix.test(text[start - 1])) start--;
+          if (start > 0 && /\w/.test(text[start - 1])) start = i;
+        }
+        const e = stringEnd(i + s.open.length, s);
+        blank(start, e);
+        i = e;
+        continue scan;
+      }
+    }
+    if (syn.regex && ch === '/' && text[i + 1] !== '/' && text[i + 1] !== '*') {
+      let a = i - 1;
+      while (a >= 0 && (text[a] === ' ' || text[a] === '\t')) a--;
+      const before = a < 0 ? '\n' : text[a];
+      const word = /[\w$]/.test(before) ? text.slice(0, a + 1).match(/[\w$]+$/)[0] : '';
+      if ('\n(,=:[!&|?{};+-*%<>~^'.includes(before) || REGEX_AFTER_WORD.has(word)) {
+        let j = i + 1;
+        let cls = false;
+        while (j < n && text[j] !== '\n') {
+          if (text[j] === '\\') { j += 2; continue; }
+          if (text[j] === '[') cls = true;
+          else if (text[j] === ']') cls = false;
+          else if (text[j] === '/' && !cls) break;
+          j++;
+        }
+        if (j < n && text[j] === '/') {
+          blank(i, j + 1);
+          i = j + 1;
+          continue;
+        }
+      }
+    }
+    if (syn.chars && ch === "'") {
+      const m = /^'(?:\\(?:'|[^'\n]{1,10})|[^'\\\n])'/.exec(text.slice(i, i + 14));
+      if (m) {
+        blank(i, i + m[0].length);
+        i += m[0].length;
+        continue;
+      }
+    }
+    if (syn.template) {
+      if (ch === '`') {
+        const t = templateText(i + 1);
+        blank(i, t.end);
+        if (t.open) templates.push(0);
+        i = t.end;
+        continue;
+      }
+      if (templates.length && ch === '{') templates[templates.length - 1]++;
+      if (templates.length && ch === '}') {
+        if (templates[templates.length - 1] === 0) {
+          templates.pop();
+          const t = templateText(i + 1);
+          blank(i, t.end);
+          if (t.open) templates.push(0);
+          i = t.end;
+          continue;
+        }
+        templates[templates.length - 1]--;
+      }
+    }
+    i++;
+  }
+  return mask;
+}
+
+const ARITH = new Set(['plus', 'minus', 'times']);
+
+// Lines whose bugs no test would see: version numbers, and Python's script entry point.
+const INERT_LINE = [
+  /^\s*(?:(?:export|const|let|var|public|static|final|private|internal)\s+)*_*(?:version|version_info)_*\s*(?::[^=]*)?=(?!=)/i,
+  /^\s*if\s+__name__\s*==/,
+];
+
 /** Deterministic PRNG (mulberry32). */
 export function prng(seed) {
   let a = seed >>> 0;
@@ -78,8 +271,12 @@ function isCommentLine(line) {
   return t.startsWith('//') || t.startsWith('#') || t.startsWith('*') || t.startsWith('/*');
 }
 
-/** Every place an operator could apply in `text`: [{ op, index, length, replacement, line }]. */
-export function mutationSites(text) {
+/**
+ * Every place an operator could apply in `text`: [{ op, index, length, replacement, line }].
+ * With the file's name, sites inside strings and comments are left out (`codeMask`), as are
+ * version lines, and .py files also get PY_OPERATORS. Without it, only comment lines are.
+ */
+export function mutationSites(text, file) {
   const sites = [];
   const lines = text.split('\n');
   const lineStarts = [];
@@ -98,12 +295,33 @@ export function mutationSites(text) {
     }
     return lo;
   };
-  for (const [name, re, replacement] of OPERATORS) {
+  const lang = langOf(file);
+  const mask = codeMask(text, lang);
+  const inCode = (a, len) => {
+    if (!mask) return true;
+    for (let k = a; k < a + len; k++) if (!mask[k]) return false;
+    return true;
+  };
+  const ops = lang === 'py' ? [...OPERATORS, ...PY_OPERATORS] : OPERATORS;
+  for (const [name, re, replacement] of ops) {
     re.lastIndex = 0;
     let m;
     while ((m = re.exec(text))) {
       const ln = lineOf(m.index);
-      if (!isCommentLine(lines[ln])) sites.push({ op: name, index: m.index, length: m[0].length, replacement, line: ln + 1 });
+      if (isCommentLine(lines[ln])) continue;
+      if (mask && (!inCode(m.index, m[0].length) || INERT_LINE.some((r) => r.test(lines[ln])))) continue;
+      // `"a" + b` → `"a" - b` only crashes (a TypeError on import in Python), which every test
+      // catches, so it says nothing about the tests: arithmetic next to a string is skipped.
+      // The operands are the nearest non-space characters, across line breaks too
+      // (`r"..."` on one line, `+ NAME` on the next).
+      if (mask && ARITH.has(name)) {
+        let a = m.index - 1;
+        while (a >= 0 && /\s/.test(text[a])) a--;
+        let b = m.index + m[0].length;
+        while (b < text.length && /\s/.test(text[b])) b++;
+        if ((a >= 0 && mask[a] === 0) || (b < text.length && mask[b] === 0)) continue;
+      }
+      sites.push({ op: name, index: m.index, length: m[0].length, replacement, line: ln + 1 });
     }
   }
   return sites;
@@ -246,7 +464,7 @@ export async function runMutantEval(engine, { count = 10, seed = 1, files: onlyF
       });
     } else {
       const plan = [];
-      for (const f of candidates) for (const site of mutationSites(texts.get(f))) plan.push({ file: f, site });
+      for (const f of candidates) for (const site of mutationSites(texts.get(f), f)) plan.push({ file: f, site });
       sites = plan.length;
       if (plan.length === 0) return { ok: false, error: 'no mutation sites found in guarded files', baseline, mutants: [] };
       shuffleInPlace(plan, prng(seed));

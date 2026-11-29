@@ -12,11 +12,23 @@ import { randomId, sha256Hex } from '../hash.js';
 import { buildEnv } from '../runner.js';
 import { SLOT_ENV, acquireMachineSlot } from '../machine-slots.js';
 import { matchAny } from '../glob.js';
+import { pointEnvAtCopy } from '../own-code.js';
 
 const LOCKFILES = ['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lockb', 'Cargo.lock', 'poetry.lock', 'go.sum', 'Gemfile.lock'];
 
 /** Check running for one engine, given the context it uses. */
 export function createRun({ root, store, VERSION, config, runner }) {
+  let realRootPath;
+  const realRoot = () => {
+    if (realRootPath === undefined) {
+      try {
+        realRootPath = fs.realpathSync(root);
+      } catch {
+        realRootPath = root;
+      }
+    }
+    return realRootPath;
+  };
   /**
    * What the guard's mechanical check runs for a packet: the required checks for the files it
    * covers (from the rules in force, so the change can't pick its own), and the source those
@@ -71,7 +83,9 @@ export function createRun({ root, store, VERSION, config, runner }) {
   function writeGuardCache(key, res) {
     const f = guardCacheFile(key);
     // Under load a run times out; caching that would make it stick until the code changes.
-    if (!f || res?.unfinished) return;
+    // Nor one where the checks didn't run the copy's code: that depends on how the project is
+    // installed, which the cache key doesn't see, so fixing the install must clear it.
+    if (!f || res?.unfinished || res?.own_code?.result === 'not-own') return;
     try {
       fs.mkdirSync(path.dirname(f), { recursive: true });
       fs.writeFileSync(f, JSON.stringify(res));
@@ -177,13 +191,16 @@ export function createRun({ root, store, VERSION, config, runner }) {
   }
 
   /** Run one obligation in `dir`; returns the runner result plus pass/fail. */
-  async function runObligation(ob, dir, { logName, keepCiFiles = false } = {}) {
+  async function runObligation(ob, dir, { logName, keepCiFiles = false, ownCode = false } = {}) {
     const cfg = config();
     const runId = randomId('r');
     const logFile = store.kind === 'fs' ? path.join(store.runsDir(), `${logName || runId}.log`) : null;
     // SLOT_ENV: a pocp started inside this check doesn't wait for a machine-wide slot (this
     // process holds one for it); waiting for one would deadlock with a limit of 1.
     const env = buildEnv({ mode: cfg.run.env, allow: cfg.run.env_allow, extra: { POCP: '1', POCP_OBLIGATION: ob.id, [SLOT_ENV]: '1' }, keepCiFiles });
+    // The test guard, once a copy was shown to run the checkout's code: variables that point
+    // into the checkout point into the copy instead (src/own-code.js).
+    if (ownCode && dir !== root) pointEnvAtCopy(env, [root, realRoot()], dir);
     // The machine-wide limit on pocp processes running checks at once (src/machine-slots.js).
     // The wait comes before the runner starts its clock, so it never counts toward the
     // check's time limit or its duration_ms.

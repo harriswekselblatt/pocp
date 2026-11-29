@@ -1,0 +1,252 @@
+{
+  "pocp": 1,
+  "id": "p-910a53bd",
+  "intent": "Deep mode: JS regex literals, multi-line Python from-imports, docs for where bugs go",
+  "touches": [
+    "src/guard-check.js",
+    "src/mutants.js",
+    "test/mutants-languages.test.js"
+  ],
+  "obligations": [
+    {
+      "id": "o1",
+      "kind": "test",
+      "run": "node --test test/*.test.js",
+      "changed_test_command": [
+        "node",
+        "--test",
+        "{tests}"
+      ],
+      "source": "rule:test-suite"
+    },
+    {
+      "id": "o2",
+      "kind": "guard",
+      "files": [
+        "test/mutants-languages.test.js"
+      ],
+      "mutants": 0,
+      "seed": 1,
+      "text": "Existing tests or test setup changed (test/mutants-languages.test.js): the old tests still pass on the new code, and a person reviews the change (fast mode: without planted bugs POCP can't show the tests still catch what they caught)",
+      "source": "guard:tests"
+    }
+  ],
+  "state": "open",
+  "policy": "sha256:88811b303f226aae03f38fa54abda0992c94aee03b1cdfad7c209c6f698c29c3",
+  "policy_repo": "sha256:88811b303f226aae03f38fa54abda0992c94aee03b1cdfad7c209c6f698c29c3",
+  "opened_at": "2026-11-28T22:10:05.673Z",
+  "opened_by": "harriswekselblatt",
+  "proofs": [
+    {
+      "obligation": "o1",
+      "obligation_digest": "sha256:547149be10cab1d2faf6e5ca23fbf6d5a1fca312cbda302db9aa84f8c5645030",
+      "subject": "sha256:0a9c6996f87ae1bca379ade25480089725f9b30cf60ded1a0ec59589caccd913",
+      "policy": "sha256:88811b303f226aae03f38fa54abda0992c94aee03b1cdfad7c209c6f698c29c3",
+      "run": "node --test test/*.test.js",
+      "mode": "clean",
+      "exit": 0,
+      "signal": null,
+      "timed_out": false,
+      "passed": true,
+      "started_at": "2026-11-28T22:10:06.047Z",
+      "duration_ms": 347818,
+      "stdout_sha256": "70840c8139639f107c647d6383831394122bf963b79ec888ca88c8902405cc27",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "run_id": "r-ad03fb5e",
+      "runner": {
+        "pocp": "1.5.0",
+        "node": "22.13.1",
+        "platform": "darwin-arm64",
+        "ci": false,
+        "lockfile_sha256": null
+      }
+    },
+    {
+      "obligation": "o2",
+      "obligation_digest": "sha256:cb235ceebb8dead59cbc2275260a94507639f3bd9d7003107d0bba4edb2c03b2",
+      "subject": "sha256:0a9c6996f87ae1bca379ade25480089725f9b30cf60ded1a0ec59589caccd913",
+      "policy": "sha256:88811b303f226aae03f38fa54abda0992c94aee03b1cdfad7c209c6f698c29c3",
+      "kind": "guard",
+      "mode": "snapshot",
+      "passed": false,
+      "started_at": "2026-11-28T22:15:54.015Z",
+      "duration_ms": 1041,
+      "runner": {
+        "pocp": "1.5.0",
+        "node": "22.13.1",
+        "platform": "darwin-arm64",
+        "ci": false,
+        "lockfile_sha256": null
+      },
+      "guard": {
+        "pocp": 1,
+        "verdict": "needs-review",
+        "passed": false,
+        "summary": "the old versions of the edited tests (test/mutants-languages.test.js) pass on the new code; a person must review the test change (test/mutants-languages.test.js: lines were added to an existing test): without planted bugs (guard.mutants is 0) POCP can't show the tests still catch what they caught. For an automatic check, use deep mode (pocp init --deep, guard.mutants above 0)",
+        "base": "8b5f26677a06b1e016500bfa8f2471a4ba4a9648",
+        "checks": [
+          {
+            "id": "test-suite",
+            "run": "node --test test/*.test.js"
+          }
+        ],
+        "old_tests": {
+          "result": "pass",
+          "restored": [
+            "test/mutants-languages.test.js"
+          ],
+          "runs": [
+            {
+              "check": "test-suite",
+              "passed": true,
+              "scope": "changed-tests",
+              "duration_ms": 145
+            }
+          ],
+          "changed_tests": {
+            "result": "pass",
+            "files": [
+              "test/mutants-languages.test.js"
+            ],
+            "runs": [
+              {
+                "side": "new-code",
+                "check": "test-suite",
+                "args": [
+                  "node",
+                  "--test",
+                  "test/mutants-languages.test.js"
+                ],
+                "outcome": "pass",
+                "exit": 0,
+                "duration_ms": 145,
+                "tests": {
+                  "passed": 23,
+                  "failed": 0,
+                  "skipped": 0
+                }
+              }
+            ]
+          },
+          "scope": "changed-tests"
+        },
+        "new_tests": {
+          "result": "pass",
+          "runs": [
+            {
+              "check": "test-suite",
+              "passed": true,
+              "reused": true,
+              "duration_ms": 0
+            }
+          ]
+        },
+        "baseline": {
+          "result": "not-run",
+          "runs": []
+        },
+        "detection": {
+          "result": "off",
+          "budget": 0,
+          "seed": 1
+        },
+        "structural": {
+          "result": "needs-review",
+          "reasons": [
+            {
+              "file": "test/mutants-languages.test.js",
+              "why": "lines were added to an existing test"
+            }
+          ]
+        },
+        "duration_ms": 1041,
+        "timings": {
+          "setup_ms": 580,
+          "new_baseline": {
+            "wall_ms": 0,
+            "run_ms": 0,
+            "runs": 0
+          },
+          "old_baseline": {
+            "wall_ms": 442,
+            "run_ms": 145,
+            "runs": 1
+          },
+          "plan_ms": 0,
+          "mutants": {
+            "wall_ms": 0,
+            "old": {
+              "run_ms": 0,
+              "runs": 0,
+              "retries": 0
+            },
+            "new": {
+              "run_ms": 0,
+              "runs": 0,
+              "retries": 0
+            }
+          },
+          "base_check": {
+            "wall_ms": 0,
+            "run_ms": 0,
+            "runs": 0
+          },
+          "snapshot": {
+            "ms": 339,
+            "count": 1
+          },
+          "copy": {
+            "ms": 345,
+            "count": 2
+          },
+          "cleanup": {
+            "ms": 293,
+            "count": 3
+          }
+        },
+        "checks_from": "rules"
+      }
+    }
+  ],
+  "attestations": [],
+  "history": [
+    {
+      "at": "2026-11-28T22:10:05.673Z",
+      "event": "opened",
+      "by": "harriswekselblatt"
+    },
+    {
+      "at": "2026-11-28T22:10:05.673Z",
+      "event": "requirements_synced",
+      "added": [
+        "o1",
+        "o2"
+      ],
+      "policy": "sha256:88811b303f226aae03f38fa54abda0992c94aee03b1cdfad7c209c6f698c29c3"
+    },
+    {
+      "at": "2026-11-28T22:15:55.284Z",
+      "event": "proof_failed",
+      "obligation": "o2",
+      "subject": "sha256:0a9c6996f87ae1bca379ade25480089725f9b30cf60ded1a0ec59589caccd913"
+    },
+    {
+      "at": "2026-11-28T22:15:55.652Z",
+      "event": "deferred",
+      "obligation": "o2",
+      "by": "harriswekselblatt",
+      "subject": "sha256:0a9c6996f87ae1bca379ade25480089725f9b30cf60ded1a0ec59589caccd913"
+    }
+  ],
+  "deferrals": [
+    {
+      "obligation": "o2",
+      "obligation_digest": "sha256:cb235ceebb8dead59cbc2275260a94507639f3bd9d7003107d0bba4edb2c03b2",
+      "subject": "sha256:0a9c6996f87ae1bca379ade25480089725f9b30cf60ded1a0ec59589caccd913",
+      "by": "harriswekselblatt",
+      "at": "2026-11-28T22:15:55.652Z",
+      "to": "ci-approval",
+      "reason": "the old versions of the edited tests (test/mutants-languages.test.js) pass on the new code; a person must review the test change (test/mutants-languages.test.js: lines were added to an existing test): without planted bugs (guard.mutants is 0) POCP can't show the tests still catch what they caught. For an automatic check, use deep mode (pocp init --deep, guard.mutants above 0)"
+    }
+  ]
+}

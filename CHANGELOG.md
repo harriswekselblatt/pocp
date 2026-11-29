@@ -18,7 +18,51 @@
   starts when that run ends rather than at once. Existing projects: bring the new
   `cancel-in-progress` line into `pocp.yml` (edit it in, or `npx pocp init --github --force`).
 
+- The test guard checks that each of its copies runs its own code. With an editable install
+  (`pip install -e .`) and the package under `src/`, every copy imported the checkout's code,
+  wherever the check ran: the "base" run tested the new code, so a cheat read as
+  `baseline-red` (held, but without proof), and planted bugs were never loaded, so an honest
+  change that added a test was held as `inconclusive` (old tests caught 0 of 10). Found on a
+  real project in the E9 study's dry run. Workspace links in `node_modules`, environment
+  variables with the checkout's path, and committed absolute paths do the same. Now, when a
+  result is `baseline-red` or no planted bug was caught, the guard reruns the checks once with
+  every guarded source file replaced by a line that doesn't compile; if they still pass, the
+  copies don't run their own code. It then points each copy at its own code (Python folders
+  first on `PYTHONPATH`, workspace links and checkout paths into the copy) and, if a second
+  check shows that worked, runs the whole check again (`own_code: redirected`). If nothing
+  works, the result stays what it was (held either way) and gets a note saying why. The Python
+  folders put first come from the base, and there is no redirect when the change adds anything
+  importable next to them (a decoy copy of the package, a module named like a library one, a
+  `sitecustomize.py`), so a change can't make the copies test code its install wouldn't load.
+  Every other result, and every result where the copies already ran their own code, is
+  unchanged. See "Install modes" in docs/HOW-IT-WORKS.md.
+
 ## 1.5.1 (2026-11-28)
+
+- Deep mode plants its bugs in code, not in strings or comments, in every language POCP
+  lists. On real Python projects about half the bugs it sampled used to land in docstrings,
+  doctest lines, comments and version strings (`__version__ = '4.9.0'` → `'4.9.1'`), where
+  no test can catch them, so a sample of 10 often held only 2 to 5 that counted. Sites inside
+  string literals and comments are now skipped (Python, JS/TS, Go, Rust, Java, Kotlin, Swift,
+  C/C++, C#, PHP, Ruby), and so are version lines and Python's `if __name__ == ...` line.
+  Python files also get Python's own edits: `and`↔`or`, `True`↔`False`, `is`↔`is not`,
+  `not in` → `in`, and `not x` → `x`. `+`, `-` and `*` next to a string are skipped too:
+  `"a" + x` → `"a" - x` only crashes, which every test catches. On tinydb the bug sites went
+  from 66 (38 in strings or comments) to 112 (none); on marshmallow from 223 (120) to 428
+  (none). With the same seeds, the old tests caught about 4 of 10 sampled bugs before and
+  about 9.5 of 10 after, on both.
+- The bugs planted first are the ones in code a changed test reaches, and that link now works
+  in every listed language. It used to follow only relative JS imports and flat Python
+  modules, so a Python `src/` layout (`from marshmallow import validate`), ESM TypeScript
+  (`'../src/calc.js'` for calc.ts), Go and Java tests in the same package, Rust
+  `use crate::module`, Ruby `require`, C# `using` and PHP `use` reached no file. One shared
+  resolver now follows relative paths, module and class names (matched as path endings, so
+  `src/`, `lib/` and `src/main/java/` need no setup; Python `from x import (...)` lists over
+  several lines too), same-package tests, and the test naming
+  convention (`test_calc.py`, `calc_test.go`, `CalcTests.cs` → `calc`/`Calc`). Only how each
+  language writes an import is per language.
+  Verdicts decided before any bug is planted are unchanged: the old tests run on the new code
+  exactly as before, and a failing start is still `baseline-red`.
 
 - The test guard now covers expected answers a test reads from a data file outside the test
   folders. A test that did `readFileSync(new URL('../data/golden.json', import.meta.url))` was

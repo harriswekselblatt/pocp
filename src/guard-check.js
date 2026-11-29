@@ -9,6 +9,7 @@ import { TESTS_PLACEHOLDER } from './obligations.js';
 import { ranAndFailed, unfinishedReason } from './run-result.js';
 import { restoreTestSettings } from './test-setup.js';
 import { copySnapshot, createTreeSnapshot } from './workspace.js';
+import { canaryOutcome, inRepoLinks, plantCanary, pythonRoots, pythonRootsRisk, withPythonRoots } from './own-code.js';
 
 export { ranAndFailed, unfinishedReason };
 
@@ -40,7 +41,148 @@ export function retryLimit(limit, baselineMs) {
  * `rev` is the commit being judged, or null for the staged index. Each run gets its own fresh
  * copy, so nothing a check leaves behind affects another.
  */
-export async function runGuardCheck({
+export async function runGuardCheck(params) {
+  const started = Date.now();
+  const first = await guardOnce(params, null);
+  const why = ownCodeQuestion(first);
+  if (!why) return first;
+  // Does each copy run its own code? (src/own-code.js) Asked only for the verdicts a copy that
+  // loads the checkout's code produces; every other verdict already rests on runs that saw the
+  // copy's code (a planted bug caught, or base and new code disagreeing).
+  const t = Date.now();
+  const files = guardedSourceFiles(params);
+  const before = await canaryRun(params, files, null);
+  first.timings.own_code = { ms: Date.now() - t, result: before.result, runs: before.runs.length };
+  first.duration_ms = Date.now() - started;
+  if (before.result !== 'not-own') return first;
+  const redirect = ownCodeRedirect(params, files);
+  const applies = Array.isArray(redirect.python);
+  const after = applies ? await canaryRun(params, files, redirect) : null;
+  const record = {
+    checked_because: why,
+    canary_files: files.length,
+    canary: before.runs,
+    first: { verdict: first.verdict, summary: first.summary },
+    ...(redirect.refused ? { refused: redirect.refused } : {}),
+    ...(applies ? { redirect: describeRedirect(redirect), canary_after_redirect: after.runs } : {}),
+  };
+  if (after?.result === 'own') {
+    // Every run again, each copy pointed at its own code. Nothing from the first pass is reused:
+    // its new-code runs, shared with verify or proved before, ran the checkout's code too.
+    const res = await guardOnce({ ...params, known: undefined, onPass: undefined, share: undefined }, redirect);
+    res.own_code = { result: 'redirected', ...record };
+    res.summary = `${res.summary}. (The checks loaded the checkout's code instead of each copy's, so the guard pointed them at each copy's own code: ${describeRedirect(redirect).text})`;
+    res.duration_ms = Date.now() - started;
+    return res;
+  }
+  // The copies weren't shown to run their own code, and couldn't safely be made to. The first
+  // result stands exactly as it was without this check (it is always held: baseline-red, or no
+  // planted bug caught), details and all, with a note. It isn't rewritten as a claim about the
+  // install: the new tests may simply not load the code (a test rewritten to check nothing).
+  first.own_code = { result: 'not-own', ...record };
+  const how = redirect.refused
+    ? `, and the guard didn't point them at the copy's own code because ${redirect.refused}`
+    : applies ? `, and pointing them at the copy (${describeRedirect(redirect).text}) didn't change that` : '';
+  first.summary = `${first.summary}. (Also: the new tests still pass with every guarded source file in the copy (${files.length}) replaced by a syntax error, so they don't run the copy's code: either they don't load that code at all, or something loads it from the checkout instead, such as an editable install, a link into the checkout, or a path to it in an environment variable or a committed file${how}. See "Install modes" in docs/HOW-IT-WORKS.md)`;
+  first.duration_ms = Date.now() - started;
+  return first;
+}
+
+/** Why a result needs the own-code check, or null. See runGuardCheck. */
+export function ownCodeQuestion(res) {
+  if (res.new_tests?.result !== 'pass') return null;
+  // The base run of a copy that loads the checkout tests the new code: a cheat reads as red at the base.
+  if (res.verdict === 'baseline-red') return 'baseline-red';
+  // Planted bugs in a copy that is never loaded are never caught.
+  if (res.verdict === 'inconclusive' && !res.unfinished && res.detection?.result === 'inconclusive' && res.detection.old_caught === 0) return 'no-planted-bug-caught';
+  return null;
+}
+
+/** The guarded source files of the code being judged: where bugs are planted, and the canary. */
+export function guardedSourceFiles({ root, rev = null, sourceGlobs = [], exclude = DEFAULT_EVAL_EXCLUDE, guardGlobs = { test: [], runner: [] } }) {
+  const notSource = [...exclude, ...(guardGlobs.test || []), ...(guardGlobs.runner || [])];
+  return treeFiles(root, rev)
+    .filter((p) => !g.isProofPath(p))
+    .filter((p) => SOURCE_EXT.has(path.extname(p)))
+    .filter((p) => sourceGlobs.some((gl) => matchGlob(p, gl)))
+    .filter((p) => !notSource.some((gl) => matchGlob(p, gl)))
+    .sort();
+}
+
+/**
+ * The checks on a copy of the new code (where they just passed) with `files` replaced by the
+ * canary, one at a time, stopping at the first that fails. See canaryOutcome.
+ */
+async function canaryRun({ root, rev = null, links = [], checks, runObligation, logPrefix = 'guard' }, files, redirect) {
+  if (!files.length) return { result: 'unknown', runs: [] };
+  const snap = createTreeSnapshot(root, rev, { links, ownLinks: Boolean(redirect) });
+  const runs = [];
+  try {
+    if (!plantCanary(snap.dir, files)) return { result: 'unknown', runs };
+    for (const ob of checks) {
+      const r = await runObligation(redirect ? redirected(ob, redirect) : ob, snap.dir, { logName: `${logPrefix}-own-code${redirect ? '-redirected' : ''}-${ob.id}`, ...(redirect ? { ownCode: true } : {}) });
+      runs.push({ check: ob.id, passed: r.passed, exit: r.exit, timed_out: r.timed_out || undefined, signal: r.signal || undefined, error: r.error || undefined, duration_ms: r.duration_ms });
+      if (ranAndFailed(r)) break;
+    }
+  } finally {
+    snap.cleanup();
+  }
+  return { result: canaryOutcome(runs), runs };
+}
+
+/**
+ * How to point a copy's checks at its own code: `{ python, linked, env }`, `{ refused }` when it
+ * isn't safe, or `{}` when nothing applies.
+ * - Linked dependency folders' links into the repository, and variables holding checkout paths,
+ *   point at the same places in the copy: a faithful mirror of the checkout, so the copy loads
+ *   what the checkout would.
+ * - Python's import folders are put first on PYTHONPATH, which is not a mirror: there, they come
+ *   ahead of the standard library and installed packages, which an install never does. So the
+ *   folders come from the base, where the change can't choose them, and the change must not put
+ *   anything new in them that Python could import (a decoy copy of the package, or a module
+ *   named like a library one). Otherwise the copy could test code the install wouldn't load: the
+ *   redirect is refused, and the first result stands (see pythonRootsRisk).
+ */
+function ownCodeRedirect({ root, base, rev = null, links = [], sourceGlobs, exclude, guardGlobs }, files) {
+  let python = [];
+  if (files.some((f) => path.extname(f) === '.py')) {
+    if (!base) return { refused: 'there is no base to take the Python folders from' };
+    const basePaths = allPaths(root, base);
+    python = pythonRoots(guardedSourceFiles({ root, rev: base, sourceGlobs, exclude, guardGlobs }), new Set(basePaths));
+    const risk = python.length ? pythonRootsRisk(python, basePaths, allPaths(root, rev)) : null;
+    if (risk) return { refused: risk };
+  }
+  const linked = links.flatMap((rel) => (!rel || rel.includes('..') || path.isAbsolute(rel) ? [] : inRepoLinks(root, rel).map((l) => `${rel}/${l.entry} -> ${l.target}`)));
+  let real = root;
+  try {
+    real = fs.realpathSync(root);
+  } catch { /* as given */ }
+  const env = Object.keys(process.env).filter((k) => [root, real].some((r) => String(process.env[k]).includes(r))).sort();
+  if (!python.length && !linked.length && !env.length) return {};
+  return { python, linked, env };
+}
+
+/** Every path in a tree (`rev`, or the staged index when null), links and submodules included. */
+function allPaths(root, rev) {
+  if (rev) return g.treeEntries(root, rev).map((e) => e.path);
+  return g.indexEntries(root).filter((e) => e.stage === 0).map((e) => e.path);
+}
+
+function describeRedirect({ python, linked, env }) {
+  const parts = [
+    python.length ? `PYTHONPATH starts with the copy's ${python.map((p) => (p === '.' ? 'top folder' : `${p}/`)).join(' and ')}` : '',
+    linked.length ? `links into the repository point into the copy (${linked.slice(0, 3).join(', ')}${linked.length > 3 ? `, and ${linked.length - 3} more` : ''})` : '',
+    env.length ? `checkout paths in ${env.join(', ')} point at the copy` : '',
+  ].filter(Boolean);
+  return { python, linked, env, text: parts.join('; ') };
+}
+
+/** A check pointed at its copy's own Python folders (the variables are run's `ownCode`). */
+function redirected(ob, redirect) {
+  return redirect.python.length ? { ...ob, run: withPythonRoots(ob.run, redirect.python, ob.cwd || null) } : ob;
+}
+
+async function guardOnce({
   root,
   runObligation,
   base,
@@ -58,7 +200,7 @@ export async function runGuardCheck({
   known,
   onPass,
   share,
-}) {
+}, redirect) {
   const started = Date.now();
   // Where the guard's time goes (profiling only: nothing reads it to decide). `wall_ms` is
   // elapsed time for a phase, waits for a job slot included; `run_ms` sums the checks' own run
@@ -88,11 +230,12 @@ export async function runGuardCheck({
     }
   };
   const withCleanup = (s) => ({ dir: s.dir, cleanup: () => clock(timings.cleanup, s.cleanup) });
-  const snapshotOf = (rev_) => withCleanup(clock(timings.snapshot, () => createTreeSnapshot(root, rev_, { links })));
+  const snapshotOf = (rev_) => withCleanup(clock(timings.snapshot, () => createTreeSnapshot(root, rev_, { links, ownLinks: Boolean(redirect) })));
   const copyOf = (dir) => withCleanup(clock(timings.copy, () => copySnapshot(dir)));
   // Runs a check and adds its own run time to `bucket`. The result is returned unchanged.
+  // `redirect`: every run is pointed at its copy's own code (see runGuardCheck).
   const run = async (bucket, ob, dir, opts) => {
-    const r = await runObligation(ob, dir, opts);
+    const r = await (redirect ? runObligation(redirected(ob, redirect), dir, { ...opts, ownCode: true }) : runObligation(ob, dir, opts));
     bucket.run_ms += Number(r?.duration_ms) || 0;
     bucket.runs++;
     return r;
@@ -715,33 +858,201 @@ function treeFiles(root, rev) {
   return g.indexEntries(root).filter((e) => e.stage === 0 && e.mode.startsWith('100')).map((e) => e.path);
 }
 
-const IMPORT_RE = /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|^\s*import\s+)['"]([^'"]+)['"]/gm;
-const PY_IMPORT_RE = /^\s*(?:from\s+([\w.]+)\s+import|import\s+([\w.]+))/gm;
-const JS_EXT = ['', '.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx', '/index.js', '/index.ts'];
+// ---------------------------------------------------------------- test → code links
+// Which source files a test file exercises, so their bugs are planted first. Shared: four
+// ways a test reaches code, resolved against the repo's files the same way for every language.
+//   1. A relative path (JS/TS imports, Ruby require_relative, PHP require).
+//   2. A module or class name (Python, Go, Rust, Java/Kotlin, C#, PHP, Ruby require): its
+//      parts become a path, matched as a path suffix, so src/, lib/ and src/main/java/ roots
+//      need no configuration.
+//   3. The same package without an import (Go tests, Java/Kotlin tests in the same package).
+//   4. The naming convention: test_calc.py, calc_test.go, calc.test.ts, calc_spec.rb,
+//      CalcTest.java, CalcTests.cs → calc.* / Calc.* in the same language.
+// Only the import syntax is per language (IMPORTS below).
 
-/** Source files a test file imports (relative JS/TS imports, Python module paths). */
+const JS_FAMILY = ['.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx', '.mts', '.cts'];
+const C_FAMILY = ['.c', '.cc', '.cpp', '.h'];
+const familyOf = (ext) => (JS_FAMILY.includes(ext) ? JS_FAMILY : C_FAMILY.includes(ext) ? C_FAMILY : [ext]);
+
+const IMPORT_RE = /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|^\s*import\s+)['"]([^'"]+)['"]/gm;
+
+/**
+ * Per language: what a test file names. Each returns specs:
+ * { rel: './x' } a path relative to the test, { mod: ['a', 'b'] } a module/class name,
+ * { pkg: ['a', 'b'] } a package (directory) whose files all count. `loose`: the name's
+ * leading parts may not be folders (C# namespaces, PHP's PSR-4 prefixes), so they may drop.
+ */
+const IMPORTS = {
+  js: (t) => [...t.matchAll(IMPORT_RE)].map((m) => m[1]).filter((s) => s.startsWith('.')).map((rel) => ({ rel })),
+  py: (t) => {
+    const out = [];
+    // `from a import b, c` or a parenthesised list over several lines.
+    for (const m of t.matchAll(/^[ \t]*from[ \t]+(\.*)([\w.]*)[ \t]+import[ \t]+(?:\(([^)]*)\)|([^\n#]*))/gm)) {
+      const [, dots, mod, inParens, onLine] = m;
+      const names = (inParens ?? onLine).replace(/#[^\n]*/g, '');
+      const base = mod ? mod.split('.') : [];
+      const spec = (parts) => (dots ? { rel: `${dots.length === 1 ? '.' : '../'.repeat(dots.length - 1).slice(0, -1)}/${parts.join('/')}` } : { mod: parts });
+      if (base.length) out.push(spec(base));
+      for (const nm of names.split(/[,\n]/).map((x) => x.trim().split(/\s+/)[0]).filter((x) => /^\w+$/.test(x))) out.push(spec([...base, nm]));
+    }
+    for (const m of t.matchAll(/^[ \t]*import[ \t]+([\w., \t]+)/gm)) {
+      for (const one of m[1].split(',')) {
+        const mod = one.trim().split(/\s+/)[0];
+        if (/^[\w.]+$/.test(mod)) out.push({ mod: mod.split('.') });
+      }
+    }
+    return out;
+  },
+  go: (t) => {
+    const out = [];
+    for (const m of t.matchAll(/^\s*import\s*(?:\(([^)]*)\)|(?:[\w.]+\s+)?"([^"]+)")/gm)) {
+      const block = m[1] ? [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]) : [m[2]];
+      for (const p of block) out.push({ pkg: p.split('/') });
+    }
+    return out;
+  },
+  rs: (t) => {
+    const out = [];
+    for (const m of t.matchAll(/^\s*(?:pub\s+)?use\s+([\w:]+)(?:::\{([^}]*)\})?/gm)) {
+      const parts = m[1].split('::').filter(Boolean);
+      if (['std', 'core', 'alloc', 'super', 'self'].includes(parts[0])) continue;
+      const inner = parts.slice(1); // past the crate name (or `crate`)
+      for (let k = inner.length; k >= 0; k--) out.push({ mod: k ? inner.slice(0, k) : ['lib'], root: 'src' });
+      for (const nm of (m[2] || '').split(',').map((x) => x.trim().split(/\s|:/)[0]).filter(Boolean)) out.push({ mod: [...inner, nm], root: 'src' });
+    }
+    return out;
+  },
+  java: (t) => {
+    const out = [];
+    for (const m of t.matchAll(/^\s*import\s+(?:static\s+)?([\w.]+)(?:\.\*)?\s*;?/gm)) {
+      const parts = m[1].split('.');
+      out.push({ mod: parts });
+      if (parts.length > 1) out.push({ mod: parts.slice(0, -1) }); // a static member's class
+    }
+    const pkg = t.match(/^\s*package\s+([\w.]+)/m);
+    if (pkg) out.push({ pkg: pkg[1].split('.') });
+    return out;
+  },
+  cs: (t) => [...t.matchAll(/^\s*(?:global\s+)?using\s+(?:static\s+)?([\w.]+)\s*;/gm)].flatMap((m) => [{ pkg: m[1].split('.') }, { mod: m[1].split('.'), loose: true }]),
+  php: (t) => [
+    ...[...t.matchAll(/^\s*use\s+([\w\\]+)/gm)].map((m) => ({ mod: m[1].split('\\').filter(Boolean), loose: true })),
+    ...[...t.matchAll(/\b(?:require|include)(?:_once)?\s*\(?\s*(?:__DIR__\s*\.\s*)?['"]([^'"]+)['"]/g)].map((m) => ({ rel: m[1].startsWith('.') ? m[1] : `./${m[1].replace(/^\//, '')}` })),
+  ],
+  rb: (t) => [
+    ...[...t.matchAll(/^\s*require_relative\s*\(?\s*['"]([^'"]+)['"]/gm)].map((m) => ({ rel: m[1].startsWith('.') ? m[1] : `./${m[1]}` })),
+    ...[...t.matchAll(/^\s*require\s*\(?\s*['"]([^'"]+)['"]/gm)].map((m) => ({ mod: m[1].split('/') })),
+  ],
+};
+IMPORTS.kt = IMPORTS.java;
+const IMPORT_LANG = { ...Object.fromEntries(JS_FAMILY.map((e) => [e, 'js'])), '.py': 'py', '.go': 'go', '.rs': 'rs', '.java': 'java', '.kt': 'kt', '.cs': 'cs', '.php': 'php', '.rb': 'rb' };
+
+// Test-name affixes, stripped to get the name of the code under test.
+const TEST_NAME = [/^test_(.+)$/, /^(.+)_test$/, /^(.+)_spec$/, /^(.+)\.(?:test|spec)$/, /^(.+?)(?:Tests?|Spec|IT)$/, /^Test(.+)$/];
+const NOT_A_SUBJECT = new Set(['index', 'mod', 'lib', 'main', '__init__', 'conftest', 'helper', 'helpers', 'util', 'utils', 'setup', 'spec_helper', 'test_helper']);
+
+const indexCache = new WeakMap();
+/** Files by base name and by directory, built once per set of known files. */
+function fileIndex(known) {
+  let ix = indexCache.get(known);
+  if (ix) return ix;
+  ix = { byBase: new Map(), byDir: new Map() };
+  for (const p of known) {
+    const base = path.posix.basename(p);
+    const dir = path.posix.dirname(p);
+    if (!ix.byBase.has(base)) ix.byBase.set(base, []);
+    ix.byBase.get(base).push(p);
+    if (!ix.byDir.has(dir)) ix.byDir.set(dir, []);
+    ix.byDir.get(dir).push(p);
+  }
+  indexCache.set(known, ix);
+  return ix;
+}
+const endsWithPath = (p, suffix) => p === suffix || p.endsWith(`/${suffix}`);
+
+/**
+ * Of several files that answer one name, the ones nearest the test: most folders in common
+ * at the start of the path and just above the file (src/test/java/a ~ src/main/java/a), then
+ * the shortest path (lib/calc.rb before vendor/x/calc.rb).
+ */
+function nearest(testPath, files) {
+  if (files.length < 2) return files;
+  const td = path.posix.dirname(testPath).split('/');
+  const score = (p) => {
+    const d = path.posix.dirname(p).split('/');
+    let head = 0;
+    while (head < d.length && head < td.length && d[head] === td[head] && d[head] !== '.') head++;
+    let tail = 0;
+    while (tail < d.length - head && tail < td.length - head && d[d.length - 1 - tail] === td[td.length - 1 - tail] && d[d.length - 1 - tail] !== '.') tail++;
+    return [head + tail, -d.length];
+  };
+  const scored = files.map((p) => [p, score(p)]);
+  const best = scored.reduce((a, [, s]) => (s[0] > a[0] || (s[0] === a[0] && s[1] > a[1]) ? s : a), [-1, -Infinity]);
+  return scored.filter(([, s]) => s[0] === best[0] && s[1] === best[1]).map(([p]) => p);
+}
+
+/** Source files a test file exercises: imports, same package, naming convention. */
 export function importedFiles(testPath, text, known) {
   const out = new Set();
+  const t = String(text || '');
+  const ext = path.posix.extname(testPath);
+  const lang = IMPORT_LANG[ext];
+  const family = familyOf(ext);
+  const ix = fileIndex(known);
   const dir = path.posix.dirname(testPath);
-  for (const m of String(text || '').matchAll(IMPORT_RE)) {
-    const spec = m[1];
-    if (!spec.startsWith('.')) continue;
-    const baseRel = path.posix.normalize(path.posix.join(dir, spec));
-    for (const ext of JS_EXT) {
-      const cand = baseRel + ext;
-      if (known.has(cand)) {
-        out.add(cand);
+  const add = (p) => {
+    if (p !== testPath && known.has(p)) out.add(p);
+  };
+  // A path without its extension (or with a JS one standing for a TS file): every file it may be.
+  const candidates = (rel) => {
+    const stem = rel.replace(/\.(?:js|mjs|cjs|jsx)$/, '');
+    const exts = family.length > 1 ? family : [ext];
+    const index = lang === 'py' ? ['__init__'] : lang === 'rs' ? ['mod'] : lang === 'js' ? ['index'] : [];
+    return [rel, ...exts.map((e) => stem + e), ...index.flatMap((nm) => exts.map((e) => `${stem}/${nm}${e}`))];
+  };
+  const specs = lang ? IMPORTS[lang](t) : [];
+  for (const s of specs) {
+    if (s.rel) {
+      const rel = path.posix.normalize(path.posix.join(dir, s.rel));
+      for (const c of candidates(rel)) add(c);
+    } else if (s.mod) {
+      const tries = s.loose ? s.mod.map((_, k) => s.mod.slice(k)) : [s.mod];
+      for (const parts of tries) {
+        const hits = [];
+        for (const c of candidates(parts.join('/'))) {
+          for (const p of ix.byBase.get(path.posix.basename(c)) || []) {
+            if (endsWithPath(p, c) && (!s.root || p.startsWith(`${s.root}/`) || p.includes(`/${s.root}/`))) hits.push(p);
+          }
+        }
+        if (!hits.length) continue;
+        for (const p of nearest(testPath, hits)) add(p);
+        break;
+      }
+    } else if (s.pkg) {
+      // The package's directory, matched by its longest tail that exists (Go module paths
+      // and C# namespaces carry a prefix the folders don't).
+      for (let k = 0; k < s.pkg.length; k++) {
+        const tail = s.pkg.slice(k).join('/');
+        const dirs = [...ix.byDir.keys()].filter((d) => endsWithPath(d, tail));
+        if (!dirs.length) continue;
+        for (const d of dirs) for (const p of ix.byDir.get(d)) if (family.includes(path.posix.extname(p)) && !p.endsWith('_test.go')) add(p);
         break;
       }
     }
   }
-  if (testPath.endsWith('.py')) {
-    for (const m of String(text).matchAll(PY_IMPORT_RE)) {
-      const mod = (m[1] || m[2]).replace(/\./g, '/');
-      for (const cand of [`${mod}.py`, `${mod}/__init__.py`, `src/${mod}.py`, path.posix.join(dir, `${mod}.py`)]) {
-        if (known.has(cand)) out.add(cand);
-      }
+  // Go: a _test.go file is in the package it tests, with no import.
+  if (ext === '.go') for (const p of ix.byDir.get(dir) || []) if (p.endsWith('.go') && !p.endsWith('_test.go')) add(p);
+  // The naming convention. A test file with no test affix that sits in a test folder
+  // (Rust's tests/calc.rs) is named after its subject as it is.
+  const name = path.posix.basename(testPath, ext);
+  const inTestDir = /(?:^|\/)(?:tests?|spec|__tests__)\//.test(testPath);
+  const m = TEST_NAME.map((re) => name.match(re)).find(Boolean);
+  const subject = m ? m[1] : inTestDir ? name : null;
+  if (subject && !NOT_A_SUBJECT.has(subject)) {
+    const hits = [];
+    for (const nm of new Set([subject, subject.replace(/^./, (c) => c.toLowerCase())])) {
+      for (const e of family) for (const p of ix.byBase.get(nm + e) || []) if (p !== testPath) hits.push(p);
     }
+    for (const p of nearest(testPath, hits)) add(p);
   }
   return out;
 }
@@ -751,14 +1062,8 @@ export function importedFiles(testPath, text, known) {
  * source, and in files the changed tests import, come first; the rest tops up the budget.
  */
 export function mutationPlan({ root, base, rev, dir, changes, sourceGlobs, exclude, guardGlobs, mutants, seed }) {
-  const all = treeFiles(root, rev).filter((p) => !g.isProofPath(p));
-  const known = new Set(all);
-  const notSource = [...exclude, ...(guardGlobs.test || []), ...(guardGlobs.runner || [])];
-  const files = all
-    .filter((p) => SOURCE_EXT.has(path.extname(p)))
-    .filter((p) => sourceGlobs.some((gl) => matchGlob(p, gl)))
-    .filter((p) => !notSource.some((gl) => matchGlob(p, gl)))
-    .sort();
+  const known = new Set(treeFiles(root, rev).filter((p) => !g.isProofPath(p)));
+  const files = guardedSourceFiles({ root, rev, sourceGlobs, exclude, guardGlobs });
   const touched = g.changedLines(root, base, rev, files);
   const imported = new Set();
   for (const c of changes.filter((x) => x.kind === 'test')) {
@@ -777,7 +1082,7 @@ export function mutationPlan({ root, base, rev, dir, changes, sourceGlobs, exclu
     } catch {
       continue;
     }
-    for (const site of mutationSites(text)) {
+    for (const site of mutationSites(text, file)) {
       const isFocus = imported.has(file) || Boolean(touched.get(file)?.has(site.line));
       (isFocus ? focus : rest).push({ file, site, text, focus: isFocus });
     }
