@@ -65,6 +65,11 @@ a CI bot. Anything that can run a command or a git hook can use it.
 One file per packet and per miss keeps parallel branches from conflicting.
 Every record carries `"pocp": 1`, its format version. A reader refuses a record written for
 a format it doesn't know rather than guessing (rules and config are then invalid policy).
+Nothing in `.proof/` may be a link or a submodule, and `runs/` may hold nothing tracked: POCP
+writes there, so the gate, every command that changes packets and `verify` refuse such a tree
+(exit 1) before their first write. `verify` refuses it in the commit being verified (a range's
+head), and no approval accepts it. Reading is unaffected (`pocp rules check`).
+A packet's or miss's `id` must equal its file name.
 The subject hash excludes `.proof/`, so a packet file can sit in the very commit it
 proves without changing the hash it records. Rules and obligations are in `.proof/`
 too, so they are bound separately, through the obligation and policy digests.
@@ -168,7 +173,8 @@ draft ─► open ─► proven ─► landed
 }
 ```
 
-Raw output is never committed: it goes to `.proof/runs/<run-id>.log`, which is git-ignored,
+Raw output is never committed: it goes to `.proof/runs/<run-id>.log`, which is git-ignored
+(`verify` uses a private temporary folder instead, kept only when a check it re-ran failed),
 and the packet keeps only its hashes. Test output can print secrets, and packets are
 meant to be pushed. `lockfile_sha256` is the hash of the first lockfile found
 (`package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, or `config.run.lockfile`), or `null`.
@@ -187,7 +193,8 @@ get committed. POCP has two modes:
 - **`snapshot`.** Export the index to a temporary folder (`git checkout-index -a --prefix=…`),
   make the exported files read-only, link the paths in `config.snapshot.link`
   (for example `node_modules`), and run there. Entries `checkout-index` skips
-  (`skip-worktree`, as in sparse checkouts) are written from their blobs. Hash the exported
+  (`skip-worktree`, as in sparse checkouts) are written from their blobs. A link is written only
+  inside the copy: a commit that puts a folder above a linked path outside it is refused. Hash the exported
   files before and after the run; if they differ, the proof is thrown away. Slower, but it
   allows unrelated unstaged work to sit in the working folder. File permissions don't bind
   root; the hash still does.
@@ -224,6 +231,10 @@ obligation digest, `prove` copies it (`reused_from`) instead of running the comm
   leaves the group (a new session with `setsid`, a daemon that detaches, a service the
   command starts elsewhere) isn't tracked and can outlive the check. A snapshot folder can
   also be left behind when POCP is killed outright.
+- **Where POCP writes.** At paths taken from a commit, a record or a rule, POCP writes, deletes,
+  links and changes modes only inside the project or its own copies of it. Folders that are links
+  are fine while they lead to a place inside; a link at the path itself is never written through.
+  Anything else is refused.
 - **Working directory.** The repo root in clean mode, the snapshot root in snapshot mode.
   `run` cannot set its own working directory outside the repo.
 - **Environment.** The command inherits the caller's environment (tests often need it).
@@ -396,7 +407,11 @@ runnable obligations. Every run below is in its own fresh copy of the code.
    runner config are put back as they were at the base (`HEAD`; in CI, the commit's parent)
    and the checks run. A renamed test counts as the old file deleted and the new one added:
    the old file comes back and the new one stays. An added runner file is removed. For
-   `package.json`, only `scripts` goes back. The checks must also pass on the new code as is.
+   `package.json`, `pyproject.toml` and `setup.cfg`, only the test settings go back (the keys and
+  sections listed above); one that is no longer a plain file goes back whole. Where the base had
+  a folder and the change has a link or a file, the copy gets a real folder again. A base test
+  that is a link goes back as that link, unless it leads out of the project: then the result is
+  `inconclusive`. The checks must also pass on the new code as is.
    If the old tests fail on the new code, the checks that failed are run once more on the
    base itself. If any of them passes there, and every old-test run that failed on the new
    code ran to the end, the change altered behavior the old tests pinned down
@@ -910,6 +925,8 @@ Rolling back only the miss's files keeps the new check (often a new test file) p
 in both runs, so a failure means the check detects the old code, not that the check was
 missing. If the miss's files are identical at both points, there's nothing to replay and
 the miss can't be confirmed. Only then is the miss recorded as `closed: "replay-confirmed"`.
+A miss's `files` are plain paths inside the project: an absolute path, `..` or `.git` is refused,
+and so is a file whose folder now leads out of the project.
 Only replay or mutation evaluation (§11.2) supports saying a rule "would have caught" a bug.
 
 ## 9. Library interfaces

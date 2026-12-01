@@ -7,6 +7,7 @@ import * as g from '../git.js';
 import * as P from '../packets.js';
 import { createFsStore } from '../store.js';
 import { createProcessRunner } from '../runner.js';
+import { refuseUnsafeProofDir } from '../contain.js';
 import { detectTestChanges, guardRequirement } from '../guard.js';
 import { policyFilesTouched } from '../policy.js';
 import { requirementsFor } from '../rules.js';
@@ -37,10 +38,20 @@ export function createContext(opts) {
     } catch { /* events never break the engine */ }
   };
 
-  const mutex = (fn) => (store.lock ? store.lock('pocp', fn) : fn());
+  // Before the first write: a staged .proof/ that holds links or tracked logs is refused.
+  const refuseUnsafeIndex = () => {
+    if (store.kind === 'fs') refuseUnsafeProofDir(g.indexEntries(root));
+  };
+  const mutex = (fn) => {
+    refuseUnsafeIndex();
+    return store.lock ? store.lock('pocp', fn) : fn();
+  };
   // A holder waiting in the machine-wide queue isn't working on this repository: waiting for it
   // doesn't use up the lock's time limit.
-  const mutexAsync = (fn) => (store.lockAsync ? store.lockAsync('pocp', fn, { stillWaiting: (pid) => isQueued(pid) }) : fn());
+  const mutexAsync = async (fn) => {
+    refuseUnsafeIndex();
+    return store.lockAsync ? store.lockAsync('pocp', fn, { stillWaiting: (pid) => isQueued(pid) }) : fn();
+  };
 
   /**
    * During a merge, a staged file that matches a commit being merged in came from that
@@ -187,7 +198,7 @@ export function createContext(opts) {
   let subjectCache = null;
   let subjectCacheDirty = false;
   function subjectCacheFile() {
-    return store.kind === 'fs' ? path.join(store.runsDir(), 'tree-subjects.json') : null;
+    return store.kind === 'fs' ? path.join(store.dir, 'runs', 'tree-subjects.json') : null;
   }
   function treeSubject(tree, commit) {
     if (!subjectCache) {
@@ -211,10 +222,7 @@ export function createContext(opts) {
     if (!f || !subjectCacheDirty) return;
     subjectCacheDirty = false;
     try {
-      fs.mkdirSync(path.dirname(f), { recursive: true });
-      const entries = [...subjectCache.entries()].slice(-5000);
-      fs.writeFileSync(`${f}.tmp`, JSON.stringify(Object.fromEntries(entries)));
-      fs.renameSync(`${f}.tmp`, f);
+      store.writeRun('tree-subjects.json', JSON.stringify(Object.fromEntries([...subjectCache.entries()].slice(-5000))));
     } catch { /* the cache is best effort */ }
   }
 
@@ -271,5 +279,5 @@ export function createContext(opts) {
     return out;
   }
 
-  return { root, store, runner, hostName, nowFn, actor, emit, mutex, mutexAsync, mergeFilter, mergeAware, stagedForCoverage, config, rules, hostRequirements, hostTriggers, requiredFor, effectiveFiles, stagedGuard, allPackets, loadPacket, savePacket, activePackets };
+  return { root, store, runner, hostName, nowFn, actor, emit, refuseUnsafeIndex, mutex, mutexAsync, mergeFilter, mergeAware, stagedForCoverage, config, rules, hostRequirements, hostTriggers, requiredFor, effectiveFiles, stagedGuard, allPackets, loadPacket, savePacket, activePackets };
 }

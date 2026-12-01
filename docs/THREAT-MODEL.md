@@ -137,6 +137,20 @@ What POCP does in every mode:
   the base branch's copy checked out in its own folder (as POCP's own workflow does).
 - Each re-run gets its own fresh copy of the commit's files, with no `.git`, so one check can't
   edit another check's files and nothing in the copy leads back to the repository.
+- A path in a commit, record or rule may be a link, or name `..`. Wherever POCP itself writes,
+  deletes, links or changes modes at such a path (old tests put back, planted bugs, dependency
+  links, replays, records, logs), it follows the folders first and refuses one that ends outside
+  the project or its copy (src/contain.js). A link at the path itself is never written through.
+  This matters most in verify, which writes as the job's own user even with `--isolate`.
+- verify's run logs go to a private temporary folder, not to the checkout it judges. A commit
+  whose `.proof/` holds a link or a submodule, or that tracks files in `.proof/runs/`, is refused
+  before anything is written; no label accepts it.
+- What that leaves: between POCP's check of a path and its write, a process still running as the
+  same user could swap a folder for a link (Node can't write relative to an open folder). POCP
+  writes to a copy before a check starts there or after it ended, but in cooperative mode a
+  check's leftover process could try, and can write as that user anyway. Workflow files and git hooks that `pocp init`,
+  `upgrade` and `hooks install` write for a maintainer are not checked this way: run them on a
+  branch you trust.
 - Every git call verify makes turns off what lets config run commands (`core.fsmonitor`, hooks,
   external diff and textconv drivers), ignores global and system config and replace refs, and
   doesn't inherit `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE` or config-injecting variables.
@@ -338,8 +352,9 @@ anything pushed after approval would be approved too. One policy approval also a
 loosening in the change at once, including new signing keys.
 
 Bind approvals to the reviewed code. `--accept-test-change=<sha>` and
-`--accept-policy-change=<sha>` approve only when the head being verified is that commit. The
-GitHub example passes each label with the head at that moment, and verify's
+`--accept-policy-change=<sha>` approve only when the head being verified is that commit. A
+short id is looked up among commit ids only, never as a tag or branch of that name, and must match
+exactly one. The GitHub example passes each label with the head at that moment, and verify's
 `--label-freshness=github` asks GitHub's API whether the label still counts for that head: its
 last application is by someone with write access, after the head's first run of the workflow and
 after the pull request's latest force-push, or it carries over to a clean merge of the base

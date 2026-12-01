@@ -569,6 +569,16 @@ export function resolveRev(cwd, rev) {
   return sha;
 }
 
+/**
+ * The one commit whose id starts with `prefix` (hex digits), or null when none or several do.
+ * Looked up among object ids only: `rev-parse <prefix>` prefers a tag or branch of that name.
+ */
+export function commitByShortId(cwd, prefix) {
+  const ids = (git(cwd, ['rev-parse', `--disambiguate=${prefix.toLowerCase()}`], { allowFail: true }) || '').split('\n').filter((id) => /^[0-9a-f]{40,64}$/.test(id));
+  const commits = ids.filter((id) => git(cwd, ['cat-file', '-t', id], { allowFail: true }) === 'commit');
+  return commits.length === 1 ? commits[0] : null;
+}
+
 export function emptyTree(cwd) {
   return git(cwd, ['hash-object', '-t', 'tree', '--stdin'], { input: '' });
 }
@@ -593,7 +603,15 @@ export function indexEntries(cwd) {
 
 /** Tree entries of a commit: [{ mode, sha, path }]. */
 export function treeEntries(cwd, rev) {
-  const out = remembered(cwd, 'ls-tree', [rev], '', () => git(cwd, ['ls-tree', '-r', '-z', '--full-tree', rev], { trim: false }));
+  return parseTree(remembered(cwd, 'ls-tree', [rev], '', () => git(cwd, ['ls-tree', '-r', '-z', '--full-tree', rev], { trim: false })));
+}
+
+/** The same, always asked again and never kept. */
+export function freshTreeEntries(cwd, rev, env) {
+  return parseTree(git(cwd, ['ls-tree', '-r', '-z', '--full-tree', rev], { trim: false, env }));
+}
+
+function parseTree(out) {
   return splitZ(out).map((rec) => {
     const tab = rec.indexOf('\t');
     const [mode, , sha] = rec.slice(0, tab).split(' ');

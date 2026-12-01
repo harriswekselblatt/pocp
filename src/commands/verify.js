@@ -9,7 +9,7 @@ import { createRevCheckout } from '../workspace.js';
 import { decideVerify } from '../decision.js';
 import { errWrite, evidenceSummary, list, out, writeGithubSummary } from '../cli/shared.js';
 import { failedOutputLines } from '../output-tail.js';
-import { git, resolveRev, showFile } from '../git.js';
+import { commitByShortId, git, resolveRev, showFile } from '../git.js';
 import { approvalLines, approvalPlan, APPROVE_WORKFLOW_LABEL, explainWorkflow, sortLabels } from '../explain.js';
 import { gravestVerdict, HOLD_VERDICTS } from '../hold.js';
 import { withDefaults } from '../store.js';
@@ -204,6 +204,14 @@ export async function run({ engine, flags, isolated, json, rest }) {
   const ghToken = process.env.POCP_GITHUB_TOKEN || '';
   delete process.env.POCP_GITHUB_TOKEN;
   const headRev = rest[0] && rest[0].includes('..') ? rest[0].split(/\.\.\.?/)[1] || 'HEAD' : rest[0] || 'HEAD';
+  let ignoredCi = 0;
+  const ciResults = list(flags['ci-results']).flatMap((file) => {
+    const r = readCiResults(file, { root: engine.root });
+    ignoredCi += r.ignored;
+    return r.records;
+  });
+  // Before anything is written: a commit whose .proof/ holds links or tracked logs is refused.
+  engine.refuseUnsafeHead(rest[0] || 'HEAD');
   // Sticky approvals this run compared with the head they were given for (labelVerdicts).
   const compared = {};
   const verdicts = flags['label-freshness'] ? await labelVerdicts(engine, { ...flags, _range: rest[0] || '' }, headRev, ghToken, compared) : null;
@@ -214,24 +222,21 @@ export async function run({ engine, flags, isolated, json, rest }) {
     await isolated.prepare({ root: engine.root });
     if (flags.install) {
       const cfg = engine.config();
+      let installed = false;
       const co = createRevCheckout(engine.root, resolveRev(engine.root, headRev), { links: [] });
       try {
-        const logFile = engine.store.kind === 'fs' ? path.join(engine.store.runsDir(), 'install.log') : null;
+        const logFile = engine.verifyLogFile('install');
         const r = await isolated.installDeps(flags.install, { dir: co.dir, links: cfg.snapshot.link, timeoutMs: cfg.run.timeout_ms, killGraceMs: cfg.run.kill_grace_ms, logFile, logCapBytes: cfg.run.log_cap_bytes, envAllow: cfg.run.env_allow || [] });
+        installed = true;
         errWrite(`pocp: installed dependencies isolated (${flags.install}): ${r.installed.join(', ') || 'no dependency folders'}\n`);
       } finally {
         co.cleanup();
+        if (!installed) engine.keepLogs();
       }
     } else if ((engine.config().snapshot.link || []).some((l) => fs.existsSync(path.join(engine.root, l)))) {
       errWrite('pocp: note: isolated checks can\'t read this checkout, so dependency folders installed in it aren\'t visible to them; install with verify --install <cmd>\n');
     }
   }
-  let ignoredCi = 0;
-  const ciResults = list(flags['ci-results']).flatMap((file) => {
-    const r = readCiResults(file, { root: engine.root });
-    ignoredCi += r.ignored;
-    return r.records;
-  });
   if (ignoredCi) errWrite(`pocp: ignored ${ignoredCi} CI result(s) recorded by a different CI run\n`);
   if (ciResults.length) errWrite('pocp: trusting CI results from --ci-results: anything that ran earlier in this job could have written them (docs/THREAT-MODEL.md)\n');
   // An approval that names a commit covers only that head: a later push needs a new one. With
@@ -247,7 +252,9 @@ export async function run({ engine, flags, isolated, json, rest }) {
     const v = [].concat(flags[name] ?? false).pop();
     if (typeof v !== 'string') return Boolean(v);
     const head = resolveRev(engine.root, headRev);
-    const given = /^[0-9a-f]{7,64}$/i.test(v) ? git(engine.root, ['rev-parse', '--verify', '--quiet', `${v}^{commit}`], { allowFail: true }) : null;
+    const given = !/^[0-9a-f]{7,64}$/i.test(v) ? null
+      : v.length === head.length ? git(engine.root, ['rev-parse', '--verify', '--quiet', `${v}^{commit}`], { allowFail: true })
+        : commitByShortId(engine.root, v);
     if (given === head) return true;
     // An approval for an earlier head covers this one when this head is exactly that head plus
     // base content (a merge into the base, a fast-forward, an update from it): the same rule as a
@@ -416,6 +423,9 @@ export async function run({ engine, flags, isolated, json, rest }) {
   writeGithubSummary(result, rows, commitProblems, Date.now() - started, { annotations: !json, approvalPlan: plan });
   out(json, result, human);
   if (result.ok) return EXIT.ok;
+  const failedOutput = failedOutputLines([...(result.reruns || []), ...(result.net?.reruns || [])]).length > 0;
+  const logs = failedOutput ? engine.keepLogs() : null;
+  if (logs) errWrite(`pocp: the checks' full logs are in ${logs} (removed by a later pocp run)\n`);
   // --exit-detail: 4 when only a maintainer's approval is missing, 5 when something didn't
   // finish (re-run, or approve with --accept-inconclusive); every other failure stays 1.
   if (flags['exit-detail'] && result.approval?.outcome in VERIFY_EXIT) return VERIFY_EXIT[result.approval.outcome];

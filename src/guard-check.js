@@ -9,6 +9,7 @@ import { TESTS_PLACEHOLDER } from './obligations.js';
 import { ranAndFailed, unfinishedReason } from './run-result.js';
 import { restoreTestSettings } from './test-setup.js';
 import { copySnapshot, createTreeSnapshot } from './workspace.js';
+import { createContainer, UnsafePathError } from './contain.js';
 import { canaryOutcome, inRepoLinks, plantCanary, pythonRoots, pythonRootsRisk, withPythonRoots } from './own-code.js';
 
 export { ranAndFailed, unfinishedReason };
@@ -283,13 +284,19 @@ async function guardOnce({
   let oldTpl = null;
   try {
     oldTpl = copyOf(newTpl.dir);
-    result.old_tests.restored = restoreOldTests(root, base, changes, oldTpl.dir);
+    try {
+      result.old_tests.restored = restoreOldTests(root, base, changes, oldTpl.dir);
+    } catch (err) {
+      if (!(err instanceof UnsafePathError)) throw err;
+      return finish('inconclusive', `the old tests couldn't be put back: ${err.message}`);
+    }
     // Tests the change adds aren't old tests: they stay out of the old-tests run, or a new test
     // of changed test support would run against the old support and read as a behavior change.
     // One a check's command names by path stays (removing it would only break the command).
     const added = addedTestFiles(root, base, rev, guardGlobs.test?.length ? guardGlobs.test : exclude)
       .filter((f) => !checks.some((c) => String(c.run || '').includes(f)));
-    for (const f of added) fs.rmSync(path.join(oldTpl.dir, f), { force: true });
+    const oldCopy = createContainer(oldTpl.dir);
+    for (const f of added) oldCopy.remove(f);
     if (added.length) result.old_tests.left_out = added;
     timings.setup_ms = Date.now() - setupStarted;
 
@@ -511,11 +518,11 @@ async function guardOnce({
       const retried = [];
       const fresh = () => {
         const c = copyOf(tplDir);
-        fs.writeFileSync(path.join(c.dir, m.file), m.mutatedText);
+        createContainer(c.dir).write(m.file, m.mutatedText);
         return c;
       };
       try {
-        fs.writeFileSync(path.join(copy.dir, m.file), m.mutatedText);
+        createContainer(copy.dir).write(m.file, m.mutatedText);
         const order = first ? [...ordered.filter((ob) => ob.id === first), ...ordered.filter((ob) => ob.id !== first)] : ordered;
         for (const ob of order) {
           if (abandon) return { by: null, unfinished, retried };
@@ -808,38 +815,50 @@ function failedList(runs, checks) {
  */
 export function restoreOldTests(root, base, changes, dir) {
   const restored = [];
+  const copy = createContainer(dir);
   // A file written back must keep its executable bit: the check may run it (./run-tests.sh),
   // and a script that can't start ends in exit 126, which says nothing about the change.
   let modes = null;
-  const executableAtBase = (rel) => {
+  const modeAtBase = (rel) => {
     modes ||= new Map(g.treeEntries(root, base).map((e) => [e.path, e.mode]));
-    return modes.get(rel) === '100755';
+    return modes.get(rel);
   };
+  // The change may have put a link (or a file) where the base had a folder: the copy gets the
+  // base's layout back, so the old tests run from where they were.
   const put = (rel) => {
     const data = g.showFileBuffer(root, base, rel);
-    const full = path.join(dir, rel);
     if (data === null) return;
-    fs.mkdirSync(path.dirname(full), { recursive: true });
-    fs.rmSync(full, { force: true });
-    fs.writeFileSync(full, data);
-    if (executableAtBase(rel)) fs.chmodSync(full, 0o755);
+    copy.makeRealParents(rel);
+    copy.remove(rel, { folder: true });
+    const mode = modeAtBase(rel);
+    if (mode === '120000') copy.link(rel, data.toString('utf8'));
+    else copy.write(rel, data, mode === '100755' ? { mode: 0o755 } : {});
     restored.push(rel);
   };
   const drop = (rel) => {
-    fs.rmSync(path.join(dir, rel), { force: true });
+    copy.remove(rel);
     restored.push(`-${rel}`);
+  };
+  // A settings file the change made a link (or put under one) isn't read: null.
+  const plainText = (rel) => {
+    try {
+      return copy.readPlain(rel)?.toString('utf8') ?? null;
+    } catch (err) {
+      if (err instanceof UnsafePathError) return null;
+      throw err;
+    }
   };
   for (const c of changes) {
     // package.json, pyproject.toml, setup.cfg: only the test settings go back, so other
-    // changes in the same file (dependencies, build settings) stay.
+    // changes in the same file (dependencies, build settings) stay. One that isn't a plain
+    // file any more goes back whole.
     if (c.kind === 'package-scripts' || c.kind === 'config-section') {
-      const full = path.join(dir, c.path);
       const before = g.showFile(root, base, c.oldPath || c.path);
-      const now = fs.existsSync(full) ? fs.readFileSync(full, 'utf8') : null;
+      const now = plainText(c.path);
       const merged = now === null ? null : restoreTestSettings(c.path, before, now);
       if (merged === null) put(c.oldPath || c.path);
       else {
-        fs.writeFileSync(full, merged);
+        copy.write(c.path, merged);
         restored.push(`${c.path} (test settings)`);
       }
       continue;

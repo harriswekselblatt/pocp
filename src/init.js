@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createContainer } from './contain.js';
 import { configuredHooksPath, git, hooksDir, PROOF_DIR, repoRoot } from './git.js';
 import { matchGlob } from './glob.js';
 import { DEFAULT_EVAL_EXCLUDE } from './mutants.js';
@@ -276,12 +277,13 @@ export function initProofDir(cwd, { deep = false, github = false, local = false 
   const layout = detectTestLayout(root);
   const dir = path.join(root, PROOF_DIR);
   const created = [];
-  fs.mkdirSync(path.join(dir, 'packets'), { recursive: true });
-  fs.mkdirSync(path.join(dir, 'misses'), { recursive: true });
+  const own = createContainer(root, { links: false });
+  own.mkdir(`${PROOF_DIR}/packets`);
+  own.mkdir(`${PROOF_DIR}/misses`);
   const write = (rel, content) => {
     const full = path.join(dir, rel);
     if (!fs.existsSync(full)) {
-      fs.writeFileSync(full, content);
+      own.replace(`${PROOF_DIR}/${rel}`, content);
       created.push(`${PROOF_DIR}/${rel}`);
     }
   };
@@ -326,7 +328,7 @@ export function setCiMode(root, mode) {
     delete config.ci.defer_heavy;
   }
   else delete config.ci.mode;
-  fs.writeFileSync(file, `${JSON.stringify(config, null, 2)}\n`);
+  createContainer(root, { links: false }).replace(`${PROOF_DIR}/config.json`, `${JSON.stringify(config, null, 2)}\n`);
   return true;
 }
 
@@ -485,7 +487,7 @@ const PKG_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'
 // The newest POCP release that has a tag on GitHub. A development or pre-release build (a
 // version like 1.1.0-dev.0, as on main between releases) has no tag of its own, so the
 // workflows it writes pin this instead of a ref that doesn't exist. Update it with each release.
-export const RELEASED_ACTION_REF = 'v1.5.2';
+export const RELEASED_ACTION_REF = 'v1.5.3';
 
 /** The release tag the workflows pin by default: "v<version>" for a release, else RELEASED_ACTION_REF. */
 export function releaseRef() {

@@ -11,9 +11,10 @@ import { validateConfig } from '../store.js';
 import { withFacts } from '../finding.js';
 
 /** Gate for one engine, given the packet, proving and policy-reading functions it uses. */
-export function createGate({ root, store, hostName, nowFn, emit, config, rules, activePackets, stagedGuard, mergeFilter, mergeAware, hostRequirements, hostTriggers, evaluate, prove, policyAt, readRulesAt, changedCiFiles }) {
+export function createGate({ refuseUnsafeIndex = () => {}, root, store, hostName, nowFn, emit, config, rules, activePackets, stagedGuard, mergeFilter, mergeAware, hostRequirements, hostTriggers, evaluate, prove, policyAt, readRulesAt, changedCiFiles }) {
 
   async function gate({ prove: doProve = false, mode, source = 'api' } = {}) {
+    refuseUnsafeIndex();
     const allChanges = g.stagedChanges(root);
     const changes = mergeAware(allChanges);
     const files = g.changedPaths(changes);

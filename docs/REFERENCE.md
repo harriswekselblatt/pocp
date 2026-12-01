@@ -90,7 +90,7 @@ Adding or changing `changed_test_command` changes the rule, so it needs `pocp-ap
 
 Proofs are not hermetic. A check can read the network, environment variables and installed packages. Runner details (Node version, platform, lockfile hash) are recorded so results can be interpreted, and `verify --rerun` in CI gives an independent result.
 
-Raw output never goes in the packet file, which gets committed. It's written to `.proof/runs/` (git-ignored); the packet keeps only hashes.
+Raw output never goes in the packet file, which gets committed. It's written to `.proof/runs/` (git-ignored); the packet keeps only hashes. `verify` writes its logs to a private temporary folder instead, and keeps it (saying where) only when a check it re-ran failed. Never track files in `.proof/runs/` or put links in `.proof/`: POCP refuses to work there and prints the `git rm -r --cached` that fixes it.
 
 ## CI
 
@@ -184,7 +184,7 @@ Proofs are signed with `ssh-keygen` (the same mechanism git uses for SSH commit 
 ```bash
 pocp upgrade --dry-run     # what would change; changes nothing
 pocp upgrade               # the latest release on npm
-pocp upgrade --to 1.5.2    # a release you choose (no registry lookup)
+pocp upgrade --to 1.5.3    # a release you choose (no registry lookup)
 ```
 
 `pocp upgrade` moves a repository to a newer release:
@@ -198,7 +198,7 @@ It installs first, so a failed install (offline, say) leaves everything else as 
 
 **The pull request needs approvals.** Re-pinned workflows are a CI change, so the pull request needs `pocp-approve-workflow` (from a maintainer who isn't its author, by default) and `pocp-approve-policy`. That is intended: an upgrade changes what judges your code. In local mode nothing in CI approves it: workflow files left on disk by `pocp ci off` are re-pinned too, so they stay current if you turn CI back on, but they don't run.
 
-**From 1.4.0 or older**, which have no `upgrade`: install the new release yourself (`npm install --save-dev proof-of-change@1.5.2`, or `npm install -g proof-of-change@1.5.2`), then, on GitHub, `npx pocp init --github --force` to bring in this release's new workflow steps (the verdict, approval-record and prediction steps) and re-pin them. `--force` rewrites `pocp.yml`: put back your ▶ toolchain and `install:` lines, and add `--no-live` if you keep the `pocp` status off. The pull request needs `pocp-approve-policy` and `pocp-approve-workflow`. In local mode, installing is all. Later upgrades are `npx pocp upgrade`.
+**From 1.4.0 or older**, which have no `upgrade`: install the new release yourself (`npm install --save-dev proof-of-change@1.5.3`, or `npm install -g proof-of-change@1.5.3`), then, on GitHub, `npx pocp init --github --force` to bring in this release's new workflow steps (the verdict, approval-record and prediction steps) and re-pin them. `--force` rewrites `pocp.yml`: put back your ▶ toolchain and `install:` lines, and add `--no-live` if you keep the `pocp` status off. The pull request needs `pocp-approve-policy` and `pocp-approve-workflow`. In local mode, installing is all. Later upgrades are `npx pocp upgrade`.
 
 ### Knowing a release is out
 
