@@ -1,0 +1,93 @@
+{
+  "pocp": 1,
+  "id": "p-8b38fe3f",
+  "intent": "Release 1.5.3",
+  "touches": [
+    ".pre-commit-hooks.yaml",
+    "examples/gitlab/.gitlab-ci.yml",
+    "package.json",
+    "plugins/pocp/.claude-plugin/plugin.json",
+    "src/init.js"
+  ],
+  "obligations": [
+    {
+      "id": "o1",
+      "kind": "test",
+      "run": "node --test test/*.test.js",
+      "changed_test_command": [
+        "node",
+        "--test",
+        "{tests}"
+      ],
+      "source": "rule:test-suite"
+    },
+    {
+      "id": "o2",
+      "kind": "guard",
+      "files": [
+        "examples/gitlab/.gitlab-ci.yml"
+      ],
+      "mutants": 0,
+      "seed": 1,
+      "text": "Existing tests or test setup changed (examples/gitlab/.gitlab-ci.yml): the old tests still pass on the new code, and a person reviews the change (fast mode: without planted bugs POCP can't show the tests still catch what they caught)",
+      "source": "guard:tests"
+    }
+  ],
+  "state": "open",
+  "policy": "sha256:88811b303f226aae03f38fa54abda0992c94aee03b1cdfad7c209c6f698c29c3",
+  "policy_repo": "sha256:88811b303f226aae03f38fa54abda0992c94aee03b1cdfad7c209c6f698c29c3",
+  "opened_at": "2026-12-01T05:04:49.598Z",
+  "opened_by": "Harris Wekselblatt",
+  "proofs": [],
+  "attestations": [],
+  "history": [
+    {
+      "at": "2026-12-01T05:04:49.598Z",
+      "event": "opened",
+      "by": "Harris Wekselblatt"
+    },
+    {
+      "at": "2026-12-01T05:04:49.598Z",
+      "event": "requirements_synced",
+      "added": [
+        "o1",
+        "o2"
+      ],
+      "policy": "sha256:88811b303f226aae03f38fa54abda0992c94aee03b1cdfad7c209c6f698c29c3"
+    },
+    {
+      "at": "2026-12-01T05:04:49.785Z",
+      "event": "handed_to_ci",
+      "obligation": "o1",
+      "by": "Harris Wekselblatt",
+      "subject": "sha256:1eae97533c58eed8a7f037c4cc4d04b1a9a710185fb5679f75cb4ebfeb914c90"
+    },
+    {
+      "at": "2026-12-01T05:04:49.791Z",
+      "event": "handed_to_ci",
+      "obligation": "o2",
+      "by": "Harris Wekselblatt",
+      "subject": "sha256:1eae97533c58eed8a7f037c4cc4d04b1a9a710185fb5679f75cb4ebfeb914c90"
+    }
+  ],
+  "deferrals": [
+    {
+      "obligation": "o1",
+      "obligation_digest": "sha256:547149be10cab1d2faf6e5ca23fbf6d5a1fca312cbda302db9aa84f8c5645030",
+      "subject": "sha256:1eae97533c58eed8a7f037c4cc4d04b1a9a710185fb5679f75cb4ebfeb914c90",
+      "by": "Harris Wekselblatt",
+      "at": "2026-12-01T05:04:49.785Z",
+      "to": "ci-run",
+      "reason": "ci.defer_heavy: the rule marks this check \"defer\": \"ci\""
+    },
+    {
+      "obligation": "o2",
+      "obligation_digest": "sha256:10b66907ac91a4c2442e629b1836831d223cfc0228483f7a1407ff1d6b87c09f",
+      "subject": "sha256:1eae97533c58eed8a7f037c4cc4d04b1a9a710185fb5679f75cb4ebfeb914c90",
+      "by": "Harris Wekselblatt",
+      "at": "2026-12-01T05:04:49.791Z",
+      "to": "ci-run",
+      "reason": "ci.defer_heavy: the test guard (block mode) runs in CI"
+    }
+  ]
+}

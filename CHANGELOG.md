@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.5.3 (2026-12-01)
 
 Security fixes: upgrade, and re-pin the workflows (`npx pocp upgrade`).
 
