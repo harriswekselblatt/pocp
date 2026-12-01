@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import * as g from '../git.js';
 import { ciProtects, rulesWithDefaults, validateConfig, withDefaults } from '../store.js';
+import { configShapeProblems, rulesShapeProblems } from '../records.js';
 import { validateRules } from '../rules.js';
 import { blockingRule, combinePolicy, EXCEPTIONS_FILE, POLICY_FILES, policyLoosenings } from '../policy.js';
 import { policyKeyWarnings } from '../schema.js';
@@ -17,7 +18,8 @@ export function createPolicyAt({ root }) {
     const raw = g.showFile(root, rev, '.proof/rules.json');
     if (raw === null) return null;
     try {
-      return rulesWithDefaults(JSON.parse(raw));
+      const parsed = JSON.parse(raw);
+      return rulesShapeProblems(parsed).length ? null : rulesWithDefaults(parsed);
     } catch {
       return null;
     }
@@ -35,9 +37,16 @@ export function createPolicyAt({ root }) {
     const rawCfg = readJsonAt(rev, '.proof/config.json');
     if (rawRules?.__invalid) problems.push(`.proof/rules.json at ${rev.slice(0, 12)} is not valid JSON`);
     if (rawCfg?.__invalid) problems.push(`.proof/config.json at ${rev.slice(0, 12)} is not valid JSON`);
-    const rulesObj = rulesWithDefaults(rawRules && !rawRules.__invalid ? rawRules : {});
-    const cfgObj = withDefaults(rawCfg && !rawCfg.__invalid ? rawCfg : {});
-    if (rawRules && !rawRules.__invalid) for (const p of validateRules(rawRules)) problems.push(`rules at ${rev.slice(0, 12)}: ${p}`);
+    // Rules or config of the wrong shape are a problem (verify fails), and are read as empty.
+    const usable = (raw, shape, name) => {
+      if (!raw || raw.__invalid) return {};
+      const wrong = shape(raw);
+      problems.push(...wrong.map((p) => `${name} at ${rev.slice(0, 12)}: ${p}`));
+      return wrong.length ? {} : raw;
+    };
+    const rulesObj = rulesWithDefaults(usable(rawRules, rulesShapeProblems, 'rules'));
+    const cfgObj = withDefaults(usable(rawCfg, configShapeProblems, 'config'));
+    if (rawRules && !rawRules.__invalid && !problems.some((p) => p.startsWith('rules at'))) for (const p of validateRules(rawRules)) problems.push(`rules at ${rev.slice(0, 12)}: ${p}`);
     if (rawCfg && !rawCfg.__invalid) for (const p of validateConfig(cfgObj)) problems.push(`config at ${rev.slice(0, 12)}: ${p}`);
     // Not yet enrolled: git itself lists no policy file at this commit. A read that failed is
     // not this (ls-tree returns null on error, '' when the files are absent).

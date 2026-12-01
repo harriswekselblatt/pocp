@@ -1,10 +1,10 @@
 // Misses and the ratchet: recording a bug that escaped, linking it to the packets that let it
 // through (blame), and closing it with a rule whose check, replayed, catches the bug where it
 // escaped and passes at the fix.
-import fs from 'node:fs';
-import path from 'node:path';
 import * as g from '../git.js';
 import { createIndexSnapshot } from '../workspace.js';
+import { createContainer, rollBackFile } from '../contain.js';
+import { missFilesProblem } from '../records.js';
 import { randomId } from '../hash.js';
 import { matchGlob } from '../glob.js';
 import { isRunnable, ValidationError } from '../obligations.js';
@@ -33,6 +33,8 @@ export function createMisses({ opts, root, store, actor, nowFn, emit, mutexAsync
     if (!STAGES.includes(stage)) throw new ValidationError(`stage must be one of ${STAGES.join(', ')}`);
     if (!SEVERITIES.includes(severity)) throw new ValidationError(`severity must be one of ${SEVERITIES.join(', ')}`);
     if (!Array.isArray(files) || files.length === 0) throw new ValidationError('a miss needs at least one file it involved');
+    const bad = missFilesProblem(files);
+    if (bad) throw new ValidationError(bad);
     const now = nowFn();
     let linked = packets;
     if (!linked) {
@@ -88,6 +90,8 @@ export function createMisses({ opts, root, store, actor, nowFn, emit, mutexAsync
   }
   async function closeMissUnlocked(id, { fix, replay, by = actor } = {}) {
     const miss = loadMiss(id);
+    const bad = missFilesProblem(miss.files);
+    if (bad) throw new PocpError(`miss ${miss.id}: ${bad}`);
     if (miss.state === 'closed' && (miss.closed !== 'rule-added' || !replay)) {
       throw new PocpError(`miss ${miss.id} is already closed (${miss.closed})`);
     }
@@ -142,18 +146,9 @@ export function createMisses({ opts, root, store, actor, nowFn, emit, mutexAsync
         const r = await runObligation(ob, snap.dir);
         fixed.push({ rule: ob.id, passed: r.passed, exit: r.exit, timed_out: r.timed_out });
       }
+      const copy = createContainer(snap.dir);
       for (const f of miss.files) {
-        const old = g.showFileBuffer(root, escaped, f);
-        const full = path.join(snap.dir, f);
-        const current = fs.existsSync(full) ? fs.readFileSync(full) : null;
-        if (old === null && current === null) continue;
-        if (old !== null && current !== null && Buffer.compare(old, current) === 0) continue;
-        if (old === null) fs.rmSync(full, { force: true });
-        else {
-          fs.mkdirSync(path.dirname(full), { recursive: true });
-          fs.writeFileSync(full, old);
-        }
-        rolledBack.push(f);
+        if (rollBackFile(copy, root, escaped, f)) rolledBack.push(f);
       }
       if (rolledBack.length) {
         for (const ob of obligations) {

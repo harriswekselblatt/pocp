@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased
+
+Security fixes: upgrade, and re-pin the workflows (`npx pocp upgrade`).
+
+- POCP writes only inside the project and its own temporary folders. A commit that put a link in
+  a path POCP writes to, or a miss record that named a file elsewhere, could make it change
+  files outside. Every write, delete, link and mode change at a path from a commit, a record or a
+  rule now follows the path first and refuses one that ends outside: old tests and test settings
+  put back by the test guard, planted bugs, nested `snapshot.link` folders, `miss close
+  --replay`, `history --test`, records, and everything in `.proof/runs/`. Folders that are links
+  inside the repository keep working. Projects only need to change something if they track files
+  in `.proof/runs/` or have links in `.proof/`: the gate and verify now refuse those and print
+  the command that fixes it.
+- verify writes its run logs to a private temporary folder instead of `.proof/runs/`, and keeps
+  them only when a check it re-ran failed (it prints where).
+- A miss's `id` must match its file name, and its files must be plain paths inside the project.
+- A short approval id (`--accept-test-change=<7 or more digits>`) means the one commit whose id starts
+  with it. A tag or branch of that name was preferred before. Full ids are unchanged.
+- Rules or config of the wrong shape (a list, a number, `null`, requirements that aren't a list)
+  and a `.proof` that is a file end in a plain settings error (exit 2), not an internal error.
+- SPEC §6.2 said only `scripts` goes back in `package.json` for the old tests; all the test
+  settings it lists do.
+
 ## 1.5.2 (2026-11-29)
 
 The two deep-mode notes that come first were listed under 1.5.1 by mistake after it shipped: 1.5.1 doesn't have them.

@@ -1,0 +1,115 @@
+{
+  "pocp": 1,
+  "id": "p-9adbe7ca",
+  "intent": "1.5.3 fixes: file handling, short ids, settings errors",
+  "touches": [
+    "src/commands/ci-run.js",
+    "src/commands/verify.js",
+    "src/contain.js",
+    "src/engine.js",
+    "src/engine/context.js",
+    "src/engine/gate.js",
+    "src/engine/misses.js",
+    "src/engine/policy-at.js",
+    "src/engine/run.js",
+    "src/git.js",
+    "src/guard-check.js",
+    "src/history.js",
+    "src/init.js",
+    "src/mutants.js",
+    "src/output-tail.js",
+    "src/own-code.js",
+    "src/records.js",
+    "src/rules.js",
+    "src/runner.js",
+    "src/store.js",
+    "src/temp-sweep.js",
+    "src/workspace.js",
+    "test/contain.test.js",
+    "test/outside-writes.test.js",
+    "test/short-ids-and-shapes.test.js"
+  ],
+  "obligations": [
+    {
+      "id": "o1",
+      "kind": "test",
+      "run": "node --test test/*.test.js",
+      "changed_test_command": [
+        "node",
+        "--test",
+        "{tests}"
+      ],
+      "source": "rule:test-suite"
+    },
+    {
+      "id": "o2",
+      "kind": "guard",
+      "files": [
+        "test/contain.test.js",
+        "test/outside-writes.test.js",
+        "test/short-ids-and-shapes.test.js"
+      ],
+      "mutants": 0,
+      "seed": 1,
+      "text": "Existing tests or test setup changed (test/contain.test.js, test/outside-writes.test.js, test/short-ids-and-shapes.test.js): the old tests still pass on the new code, and a person reviews the change (fast mode: without planted bugs POCP can't show the tests still catch what they caught)",
+      "source": "guard:tests"
+    }
+  ],
+  "state": "open",
+  "policy": "sha256:88811b303f226aae03f38fa54abda0992c94aee03b1cdfad7c209c6f698c29c3",
+  "policy_repo": "sha256:88811b303f226aae03f38fa54abda0992c94aee03b1cdfad7c209c6f698c29c3",
+  "opened_at": "2026-12-01T05:04:40.484Z",
+  "opened_by": "Harris Wekselblatt",
+  "proofs": [],
+  "attestations": [],
+  "history": [
+    {
+      "at": "2026-12-01T05:04:40.484Z",
+      "event": "opened",
+      "by": "Harris Wekselblatt"
+    },
+    {
+      "at": "2026-12-01T05:04:40.484Z",
+      "event": "requirements_synced",
+      "added": [
+        "o1",
+        "o2"
+      ],
+      "policy": "sha256:88811b303f226aae03f38fa54abda0992c94aee03b1cdfad7c209c6f698c29c3"
+    },
+    {
+      "at": "2026-12-01T05:04:40.685Z",
+      "event": "handed_to_ci",
+      "obligation": "o1",
+      "by": "Harris Wekselblatt",
+      "subject": "sha256:65f502089d6cb2f2b2d1294bfef81650673a3e56432680957a2f26f8afd1a3a5"
+    },
+    {
+      "at": "2026-12-01T05:04:40.693Z",
+      "event": "handed_to_ci",
+      "obligation": "o2",
+      "by": "Harris Wekselblatt",
+      "subject": "sha256:65f502089d6cb2f2b2d1294bfef81650673a3e56432680957a2f26f8afd1a3a5"
+    }
+  ],
+  "deferrals": [
+    {
+      "obligation": "o1",
+      "obligation_digest": "sha256:547149be10cab1d2faf6e5ca23fbf6d5a1fca312cbda302db9aa84f8c5645030",
+      "subject": "sha256:65f502089d6cb2f2b2d1294bfef81650673a3e56432680957a2f26f8afd1a3a5",
+      "by": "Harris Wekselblatt",
+      "at": "2026-12-01T05:04:40.685Z",
+      "to": "ci-run",
+      "reason": "ci.defer_heavy: the rule marks this check \"defer\": \"ci\""
+    },
+    {
+      "obligation": "o2",
+      "obligation_digest": "sha256:78063129da18112584199371b9307ded8cf05978c02277771331ae1c6cc9f41c",
+      "subject": "sha256:65f502089d6cb2f2b2d1294bfef81650673a3e56432680957a2f26f8afd1a3a5",
+      "by": "Harris Wekselblatt",
+      "at": "2026-12-01T05:04:40.693Z",
+      "to": "ci-run",
+      "reason": "ci.defer_heavy: the test guard (block mode) runs in CI"
+    }
+  ]
+}

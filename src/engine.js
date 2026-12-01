@@ -15,6 +15,7 @@ import { createLand } from './engine/land.js';
 import { EXCEPTIONS_FILE, POLICY_FILES } from './policy.js';
 import { handoffDisabled, handoffPolicy } from './handoff.js';
 import { deferAllowed } from './store.js';
+import { refuseUnsafeProofDir } from './contain.js';
 
 // One version source: package.json, read relative to this module so it is right wherever pocp is installed.
 export const VERSION = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
@@ -27,8 +28,8 @@ export { EXCEPTIONS_FILE, POLICY_FILES };
  * Interfaces (all optional): store, runner, policy, events. Options: now, newId, by, hostName.
  */
 export function createPocp(opts = {}) {
-  const { root, store, runner, hostName, nowFn, actor, emit, mutex, mutexAsync, mergeFilter, mergeAware, stagedForCoverage, config, rules, hostRequirements, hostTriggers, requiredFor, effectiveFiles, stagedGuard, allPackets, loadPacket, savePacket, activePackets } = createContext(opts);
-  const { guardInputs, guardCacheKey, readGuardCache, writeGuardCache, guardCheckFor, runnerIdentity, signingSetup, localSigners, flagProblem, cleanProblems, runObligation } = createRun({ root, store, VERSION, config, runner });
+  const { root, store, runner, hostName, nowFn, actor, emit, refuseUnsafeIndex, mutex, mutexAsync, mergeFilter, mergeAware, stagedForCoverage, config, rules, hostRequirements, hostTriggers, requiredFor, effectiveFiles, stagedGuard, allPackets, loadPacket, savePacket, activePackets } = createContext(opts);
+  const { guardInputs, guardCacheKey, readGuardCache, writeGuardCache, guardCheckFor, runnerIdentity, signingSetup, localSigners, flagProblem, cleanProblems, runObligation, logPath, withVerifyLogs, keepLogs } = createRun({ root, store, VERSION, config, runner });
 
   // ------------------------------------------------------------------- parts
 
@@ -53,7 +54,7 @@ export function createPocp(opts = {}) {
   const { prove } = createProve({ store, activePackets, actor, cleanProblems, config, emit, evaluate, guardCacheKey, guardCheckFor, guardInputs, handoff, loadPacket, localSigners, mutexAsync, nowFn, readGuardCache, requiredFor, root, runObligation, runnerIdentity, savePacket, signingSetup, stagedForCoverage, stagedGuard, writeGuardCache });
   const { rerunAt, rerunRequiredCi, checkRequiredCi, applyRerunEvidence, ciRun } = createRerun({ root, runObligation, flagProblem, runnerIdentity });
   const { verify, findingSink, reportPolicy } = createVerify({ opts, root, emit, hostName, hostRequirements, hostTriggers, guardCheckFor, effectiveFiles, readJsonAt, readRulesAt, policyInForce, notEnrolled, readUncoveredExceptions, applyUncoveredExceptions, acceptedText, changedCiFiles, rerunAt, rerunRequiredCi, checkRequiredCi, applyRerunEvidence });
-  const { gate, suggestPacket, checkEdit } = createGate({ root, store, hostName, nowFn, emit, config, rules, activePackets, stagedGuard, mergeFilter, mergeAware, hostRequirements, hostTriggers, evaluate, prove, policyAt, readRulesAt, changedCiFiles });
+  const { gate, suggestPacket, checkEdit } = createGate({ refuseUnsafeIndex, root, store, hostName, nowFn, emit, config, rules, activePackets, stagedGuard, mergeFilter, mergeAware, hostRequirements, hostTriggers, evaluate, prove, policyAt, readRulesAt, changedCiFiles });
   const { trailers, addTrailersToFile, land } = createLand({ root, store, emit, stagedForCoverage, activePackets, evaluate });
 
   const { verifyRange } = createRange({ opts, root, emit, hostName, hostRequirements, hostTriggers, guardCheckFor, verify, policyAt, policyInForce, notEnrolled, readRulesAt, reportPolicy, findingSink, readUncoveredExceptions, applyUncoveredExceptions, acceptedText, changedCiFiles, checkRequiredCi, applyRerunEvidence, rerunAt, rerunRequiredCi });
@@ -72,6 +73,20 @@ export function createPocp(opts = {}) {
       throw err instanceof g.GitTamperError ? new PocpError(err.message, { code: 'git_tampered' }, { code: 'git_tampered' }) : err;
     });
   }
+
+  // Before verify writes anything: the commit's .proof/ must be safe to have in a checkout.
+  function refuseUnsafeHead(spec) {
+    const rev = String(spec).includes('..') ? String(spec).split(/\.\.\.?/)[1] || 'HEAD' : spec;
+    // The command asks before verify's git isolation begins, so nothing read here may be kept for
+    // verify (git.js keeps what it reads), and replace refs are ignored.
+    const env = { GIT_NO_REPLACE_OBJECTS: '1' };
+    const commit = g.git(root, ['rev-parse', '--verify', '--quiet', `${rev}^{commit}`], { allowFail: true, env });
+    if (commit) refuseUnsafeProofDir(g.freshTreeEntries(root, commit, env)); // no such commit: verify says so
+  }
+  const asVerify = (spec, fn) => isolatedVerify(() => {
+    refuseUnsafeHead(spec);
+    return withVerifyLogs(fn);
+  });
 
   return {
     root,
@@ -99,8 +114,12 @@ export function createPocp(opts = {}) {
     land,
     // Verify runs the code under review; its git calls are isolated from what that code can
     // change, and a change to the repository's git config, hooks or refs fails the verify.
-    verify: (rev, o) => isolatedVerify(() => verify(rev, o)),
-    verifyRange: (range, o) => isolatedVerify(() => verifyRange(range, o)),
+    verify: (rev, o) => asVerify(rev ?? 'HEAD', () => verify(rev, o)),
+    verifyRange: (range, o) => asVerify(range, () => verifyRange(range, o)),
+    refuseUnsafeHead,
+    /** A log file in verify's private folder; keepLogs() leaves that folder behind and returns it (null: none). */
+    verifyLogFile: (name) => withVerifyLogs(() => logPath(name)),
+    keepLogs,
     ciRun,
     blame,
     recordMiss,

@@ -1,6 +1,7 @@
 // Running checks: one check in a directory (runObligation), the runner's identity and lockfile
 // hash, signing, index flags that would hide edits, and the test guard's mechanical check with
 // its file-backed result cache.
+import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as g from '../git.js';
@@ -13,6 +14,8 @@ import { buildEnv } from '../runner.js';
 import { SLOT_ENV, acquireMachineSlot } from '../machine-slots.js';
 import { matchAny } from '../glob.js';
 import { pointEnvAtCopy } from '../own-code.js';
+import { logFileName } from '../contain.js';
+import { createLogDir } from '../workspace.js';
 
 const LOCKFILES = ['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lockb', 'Cargo.lock', 'poetry.lock', 'go.sum', 'Gemfile.lock'];
 
@@ -66,7 +69,7 @@ export function createRun({ root, store, VERSION, config, runner }) {
     }));
   }
   function guardCacheFile(key) {
-    return store.kind === 'fs' ? path.join(store.runsDir(), 'guard-cache', `${key}.json`) : null;
+    return store.kind === 'fs' ? path.join(store.dir, 'runs', 'guard-cache', `${key}.json`) : null;
   }
   function readGuardCache(key) {
     const f = guardCacheFile(key);
@@ -87,8 +90,7 @@ export function createRun({ root, store, VERSION, config, runner }) {
     // installed, which the cache key doesn't see, so fixing the install must clear it.
     if (!f || res?.unfinished || res?.own_code?.result === 'not-own') return;
     try {
-      fs.mkdirSync(path.dirname(f), { recursive: true });
-      fs.writeFileSync(f, JSON.stringify(res));
+      store.writeRun(`guard-cache/${key}.json`, JSON.stringify(res));
     } catch { /* the cache is best effort */ }
   }
 
@@ -190,11 +192,27 @@ export function createRun({ root, store, VERSION, config, runner }) {
     return problems;
   }
 
+  // Where run logs go: .proof/runs, except in verify. Verify judges a commit it doesn't trust,
+  // and .proof/runs is in a checkout of that commit, so its logs go to a private temp folder.
+  const inVerify = new AsyncLocalStorage();
+  let verifyLogs = null;
+  function logPath(name) {
+    if (store.kind !== 'fs') return null;
+    if (inVerify.getStore()) return path.join((verifyLogs ||= createLogDir()).dir, logFileName(name, sha256Hex));
+    return path.join(store.runsDir(), logFileName(name, sha256Hex));
+  }
+  /** Run `fn` as part of verify: its logs are kept (and their folder returned by keepLogs) only if asked. */
+  const withVerifyLogs = (fn) => inVerify.run(true, fn);
+  function keepLogs() {
+    verifyLogs?.keep();
+    return verifyLogs?.dir ?? null;
+  }
+
   /** Run one obligation in `dir`; returns the runner result plus pass/fail. */
   async function runObligation(ob, dir, { logName, keepCiFiles = false, ownCode = false } = {}) {
     const cfg = config();
     const runId = randomId('r');
-    const logFile = store.kind === 'fs' ? path.join(store.runsDir(), `${logName || runId}.log`) : null;
+    const logFile = logPath(logName || runId);
     // SLOT_ENV: a pocp started inside this check doesn't wait for a machine-wide slot (this
     // process holds one for it); waiting for one would deadlock with a limit of 1.
     const env = buildEnv({ mode: cfg.run.env, allow: cfg.run.env_allow, extra: { POCP: '1', POCP_OBLIGATION: ob.id, [SLOT_ENV]: '1' }, keepCiFiles });
@@ -228,5 +246,5 @@ export function createRun({ root, store, VERSION, config, runner }) {
     return { ...res, passed, run_id: runId, started_at: startedAt, queued_ms: slot.queued_ms };
   }
 
-  return { guardInputs, guardCacheKey, readGuardCache, writeGuardCache, guardCheckFor, runnerIdentity, signingSetup, localSigners, flagProblem, cleanProblems, runObligation };
+  return { guardInputs, guardCacheKey, readGuardCache, writeGuardCache, guardCheckFor, runnerIdentity, signingSetup, localSigners, flagProblem, cleanProblems, runObligation, logPath, withVerifyLogs, keepLogs };
 }

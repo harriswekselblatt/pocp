@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { StringDecoder } from 'node:string_decoder';
+import { openLog } from './contain.js';
 import { onCleanup } from './exit.js';
 
 const MINIMAL_ENV = ['PATH', 'HOME', 'LANG', 'TMPDIR', 'CI'];
@@ -200,7 +201,7 @@ export function runWith(launcher, command, { cwd, env, timeoutMs = 600_000, kill
     let truncated = false;
     let log = null;
     if (logFile) {
-      log = fs.openSync(logFile, 'w');
+      log = openLog(logFile);
       fs.writeSync(log, `$ ${command}\n# cwd: ${cwd}\n\n`);
     }
     const take = (stream) => (chunk) => {

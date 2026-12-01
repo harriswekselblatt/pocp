@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { globProblem, isGlob, matchGlob } from './glob.js';
 import { digestJson } from './hash.js';
+import { rulesShapeProblems } from './records.js';
 import { normalizeObligation, obligationDigest, ValidationError } from './obligations.js';
 
 function globsOf(req) {
@@ -12,7 +13,8 @@ function globsOf(req) {
 
 /** Validate repo rules. Returns a list of problems (empty when valid). */
 export function validateRules(rules) {
-  const problems = [];
+  const problems = rulesShapeProblems(rules);
+  if (problems.length) return problems;
   if (rules && rules.pocp !== undefined && rules.pocp !== 1) {
     problems.push(Number.isInteger(rules.pocp) && rules.pocp > 1 ? `written for POCP format ${rules.pocp}; this version reads format 1 (upgrade pocp)` : `unknown POCP format ${JSON.stringify(rules.pocp)} (expected 1)`);
   }

@@ -90,7 +90,7 @@ Adding or changing `changed_test_command` changes the rule, so it needs `pocp-ap
 
 Proofs are not hermetic. A check can read the network, environment variables and installed packages. Runner details (Node version, platform, lockfile hash) are recorded so results can be interpreted, and `verify --rerun` in CI gives an independent result.
 
-Raw output never goes in the packet file, which gets committed. It's written to `.proof/runs/` (git-ignored); the packet keeps only hashes.
+Raw output never goes in the packet file, which gets committed. It's written to `.proof/runs/` (git-ignored); the packet keeps only hashes. `verify` writes its logs to a private temporary folder instead, and keeps it (saying where) only when a check it re-ran failed. Never track files in `.proof/runs/` or put links in `.proof/`: POCP refuses to work there and prints the `git rm -r --cached` that fixes it.
 
 ## CI
 

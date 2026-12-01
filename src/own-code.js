@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { createContainer } from './contain.js';
 import { ranAndFailed } from './run-result.js';
 
 /**
@@ -36,13 +37,12 @@ export const CANARY = ')( pocp own-code check: this file was replaced on purpose
 
 /** Replaces each file (repository-relative) in `dir` with the canary. Returns how many it wrote. */
 export function plantCanary(dir, files) {
+  const copy = createContainer(dir);
   let n = 0;
   for (const f of files) {
-    const full = path.join(dir, f);
     try {
-      if (fs.lstatSync(full).isSymbolicLink()) continue;
-      fs.chmodSync(full, 0o644);
-      fs.writeFileSync(full, CANARY);
+      if (copy.kind(f) !== 'file') continue;
+      copy.write(f, CANARY, { mode: 0o644 });
       n++;
     } catch { /* not in this copy */ }
   }
@@ -225,18 +225,17 @@ export function inRepoLinks(root, rel) {
  */
 export function linkOwnEntries(root, dir, rel, links) {
   const src = path.join(root, rel);
-  const dest = path.join(dir, rel);
+  const copy = createContainer(dir);
   const byEntry = new Map(links.map((l) => [l.entry, l.target]));
   const scopes = new Set(links.map((l) => l.entry.split('/')).filter((p) => p.length === 2).map((p) => p[0]));
   const fill = (sub) => {
-    const to = path.join(dest, sub);
-    fs.mkdirSync(to, { recursive: true });
+    copy.mkdir(sub ? `${rel}/${sub}` : rel);
     for (const name of fs.readdirSync(path.join(src, sub))) {
       const entry = sub ? `${sub}/${name}` : name;
-      const at = path.join(dest, entry);
-      if (byEntry.has(entry)) fs.symlinkSync(path.relative(path.dirname(at), path.join(dir, byEntry.get(entry))), at);
+      const at = `${rel}/${entry}`;
+      if (byEntry.has(entry)) copy.linkTo(at, path.relative(copy.locate(at).parent, path.join(fs.realpathSync(dir), byEntry.get(entry))));
       else if (!sub && scopes.has(name)) fill(name);
-      else fs.symlinkSync(path.join(src, entry), at);
+      else copy.linkTo(at, path.join(src, entry));
     }
   };
   fill('');

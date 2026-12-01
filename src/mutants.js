@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createContainer } from './contain.js';
 import { indexEntries, isProofPath, subjectHashIndex } from './git.js';
 import { matchGlob } from './glob.js';
 import { requirementsFor } from './rules.js';
@@ -514,7 +515,7 @@ export async function runMutantEval(engine, { count = 10, seed = 1, files: onlyF
         const unfinished = [];
         let timedOut = false;
         try {
-          fs.writeFileSync(path.join(snap.dir, m.file), m.mutatedText);
+          createContainer(snap.dir).write(m.file, m.mutatedText);
           for (const ob of checksFor.get(m.file)) {
             const r = await engine.runObligation(ob, snap.dir, { logName: `eval-w${w}-${i}-${ob.id}` });
             if (r.passed) continue;

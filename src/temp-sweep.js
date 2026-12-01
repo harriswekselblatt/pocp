@@ -264,7 +264,7 @@ function isCi(env) {
 }
 
 /** pocp's own temporary folders, for the sweep at the start of a pocp run. */
-export const PRODUCT_KINDS = ['snap', 'tree', 'copy'];
+export const PRODUCT_KINDS = ['snap', 'tree', 'copy', 'logs'];
 
 let productSwept = false;
 /**

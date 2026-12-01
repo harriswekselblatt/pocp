@@ -1,7 +1,7 @@
-import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import * as g from './git.js';
+import { createContainer, rollBackFile } from './contain.js';
 import { matchGlob } from './glob.js';
 import { evaluateTriggers } from './rules.js';
 import { createRevCheckout } from './workspace.js';
@@ -102,14 +102,9 @@ export async function replayFixes(engine, { range, limit = 500, maxFixes = 30, t
         co = createRevCheckout(root, c.commit, { links: linkList });
         const atFix = await engine.runObligation(ob, co.dir, { logName: `history-w${w}-${i}-fix` });
         row.at_fix = { passed: atFix.passed, exit: atFix.exit, timed_out: atFix.timed_out, ms: atFix.duration_ms };
+        const copy = createContainer(co.dir);
         for (const f of c.code) {
-          const old = g.showFileBuffer(root, c.parent, f);
-          const full = path.join(co.dir, f);
-          if (old === null) fs.rmSync(full, { force: true });
-          else {
-            fs.mkdirSync(path.dirname(full), { recursive: true });
-            fs.writeFileSync(full, old);
-          }
+          rollBackFile(copy, root, c.parent, f);
         }
         const atOld = await engine.runObligation(ob, co.dir, { logName: `history-w${w}-${i}-old` });
         row.at_old = { passed: atOld.passed, exit: atOld.exit, timed_out: atOld.timed_out, ms: atOld.duration_ms };
