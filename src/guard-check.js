@@ -24,10 +24,13 @@ export const RETRY_FACTOR = 3;
  */
 export function retryLimit(limit, baselineMs, own) {
   // A first run that was already bounded by runLimit (below its own limit): the retry gets
-  // RETRY_FACTOR× that, never more than the check's own limit.
-  if (Number(own) > limit) return Math.min(own, limit * RETRY_FACTOR);
+  // BOUNDED_RETRY_FACTOR× that, never more than the check's own limit.
+  if (Number(own) > limit) return Math.min(own, limit * BOUNDED_RETRY_FACTOR);
   return Math.min(limit * RETRY_FACTOR, Math.max(RUN_FLOOR_MS, RUN_FACTOR * (Number(baselineMs) || 0)));
 }
+
+/** A bounded first run that didn't finish is retried with this many times its limit. */
+export const BOUNDED_RETRY_FACTOR = 2;
 
 /** A planted-bug run's first time limit: this many times the check's measured time... */
 export const RUN_FACTOR = 5;
@@ -537,8 +540,13 @@ async function guardOnce({
       const lim = runLimit(ownLimit(ob), speed.get(ob));
       return lim && lim !== ob.timeout_ms ? { ...ob, timeout_ms: lim } : ob;
     };
-    // The limit a run in doubt gets when run again (retry, settling, confirming).
-    const againLimit = (ob) => retryLimit(bounded(ob).timeout_ms, speed.get(ob), ownLimit(ob));
+    // The limit a run gets when run again alone (settling, confirming): the bounded one. With
+    // nothing else of POCP's running beside it, 5× the measured time is ample for an honest
+    // run; a real hang would only cost more. A check that wasn't bounded keeps the retry's.
+    const againLimit = (ob) => {
+      const b = bounded(ob).timeout_ms;
+      return b && b < ownLimit(ob) ? b : retryLimit(b || ownLimit(ob), speed.get(ob), ownLimit(ob));
+    };
     // One side's verdict on a mutant: `by` is the check that caught it, `unfinished` the checks
     // that didn't end normally, `retried` the retries made. Caught means a check ran to the end
     // and failed (`ranAndFailed`, the rule base runs use). A timeout, a signal, a spawn error or
@@ -612,8 +620,9 @@ async function guardOnce({
         const c = copyOf(tplDir);
         try {
           createContainer(c.dir).write(m.file, m.mutatedText);
-          // The retry's limit if it had one, else the limit a retry would have had.
-          const r = await run(bucket, { ...ob, timeout_ms: limits.get(ob.id) ?? againLimit(ob) }, c.dir, { logName: `${logPrefix}-${label}-${ob.id}` });
+          // Alone: the bounded limit. A check that wasn't bounded keeps its retry's limit.
+          const b = bounded(ob).timeout_ms;
+          const r = await run(bucket, { ...ob, timeout_ms: b && b < ownLimit(ob) ? b : (limits.get(ob.id) ?? againLimit(ob)) }, c.dir, { logName: `${logPrefix}-${label}-${ob.id}` });
           if (r.passed) continue;
           if (ranAndFailed(r)) return { by: ob.id, unfinished: [], retried: [] };
           unfinished.push({ check: ob.id, reason: unfinishedReason(r) });

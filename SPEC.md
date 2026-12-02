@@ -456,17 +456,17 @@ runnable obligations. Every run below is in its own fresh copy of the code.
    suites use several cores each, and four at once slowed each other several times over.
 
    A run that didn't finish is retried once, in a fresh copy with the mutant: if it timed
-   out, with 3× the bounded limit it hit, never more than the check's own limit (a check whose
+   out, with 2× the bounded limit it hit, never more than the check's own limit (a check whose
    first run used its own limit: min(3× that, max(30 s, 5× the measured time)), as before),
    otherwise with the same limit. A retry that hits its limit is not measured, never a pass.
    It costs at most one extra run per unfinished check and mutant, and none when every run
    finishes. Worst case, every sampled mutant hangs every check: per mutant, the bounded
    limit plus the retry on the old side and the bounded limit on the new side, spread over
-   the parallel jobs, then up to 3 mutants settled one at a time at the retry's limit
+   the parallel jobs, then up to 3 mutants settled one at a time at the bounded limit
    (below). With the defaults (10 mutants, a 10-minute limit, 2 jobs) and one check that
-   takes a minute: 5 + 10 minutes on the old side and 5 on the new, per mutant, so about 130
+   takes a minute: 5 + 10 minutes on the old side and 5 on the new, per mutant, so about 115
    minutes of wall time before the result is `inconclusive` (it was about 80 with 4 jobs and
-   unbounded first runs); with a 27-second suite, about 75. This is the pathological case
+   unbounded first runs); with a 27-second suite, about 50. This is the pathological case
    only: a run that finishes costs what it costs, and fewer suites at once finish sooner.
    Only mutant runs are
    retried: the baselines in part 1 are not (a baseline that doesn't finish blocks the
@@ -487,8 +487,8 @@ runnable obligations. Every run below is in its own fresh copy of the code.
    tests didn't catch it, or the old tests caught it and the new tests didn't finish) is run
    again after every other run of the guard has ended, so nothing else of POCP's runs beside
    it: the side in doubt only, old side first, only the checks that didn't finish, each with
-   the longest limit it had on the first pass (or, if it wasn't retried, the limit a retry
-   would have had), no retry. A run that ends normally counts as
+   the bounded limit (alone, 5× the measured time is ample for an honest run; a check whose
+   first run wasn't bounded keeps the longest limit it had), no retry. A run that ends normally counts as
    that side's result: if the old tests then miss the mutant it can't be lost; if they catch
    it, the new side must catch it too, settled the same way if it didn't finish. At most 3
    mutants are settled per guard check (`SETTLE_MAX`); more in doubt means the machine or the
@@ -497,8 +497,7 @@ runnable obligations. Every run below is in its own fresh copy of the code.
    load caused: a real hang hangs alone too and stays in doubt.
 
    **Confirming.** A mutant that looks lost (the old tests caught it, the new tests missed
-   it) runs again on both sides, alone, after settling: every check, each with the limit a
-   retry gets. Under load a test can fail for reasons of its own (a per-test timeout), which
+   it) runs again on both sides, alone, after settling: every check, each with the bounded limit. Under load a test can fail for reasons of its own (a per-test timeout), which
    reads as a catch; a mutant in a file the change never touched then looked lost on a change
    that only adds a test. Only a loss seen again (the old tests catch it again and the new
    tests miss it again) counts. Anything else (the old tests miss it or don't finish alone,

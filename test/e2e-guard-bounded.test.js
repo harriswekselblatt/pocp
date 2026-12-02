@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { CONFIRM_MAX, defaultJobs, MAX_DEFAULT_JOBS, RETRY_FACTOR, retryLimit, runGuardCheck, runLimit } from '../src/guard-check.js';
+import { CONFIRM_MAX, defaultJobs, MAX_DEFAULT_JOBS, BOUNDED_RETRY_FACTOR, retryLimit, runGuardCheck, runLimit } from '../src/guard-check.js';
 import { createProcessRunner } from '../src/runner.js';
 import { git, write } from './helpers.js';
 
@@ -84,8 +84,8 @@ test('limits: 5× the measured time, at least 30 s, never above the check\'s own
   assert.equal(runLimit(TEN_MINUTES, 300_000), TEN_MINUTES);
   assert.equal(runLimit(TEN_MINUTES, 0), TEN_MINUTES, 'no measured time: the check\'s own limit');
   assert.equal(runLimit(undefined, undefined), undefined);
-  assert.equal(retryLimit(135_000, 27_000, TEN_MINUTES), 135_000 * RETRY_FACTOR, 'a bounded first run: the retry gets 3× it');
-  assert.equal(retryLimit(300_000, 100_000, TEN_MINUTES), TEN_MINUTES, '...never above the check\'s own limit');
+  assert.equal(retryLimit(135_000, 27_000, TEN_MINUTES), 135_000 * BOUNDED_RETRY_FACTOR, 'a bounded first run: the retry gets 2× it');
+  assert.equal(retryLimit(400_000, 100_000, TEN_MINUTES), TEN_MINUTES, '...never above the check\'s own limit');
   assert.equal(retryLimit(4000, 50), 12_000, 'an unbounded first run: as before');
   assert.ok(defaultJobs() >= 1 && defaultJobs() <= MAX_DEFAULT_JOBS && MAX_DEFAULT_JOBS === 2);
   assert.equal(CONFIRM_MAX, 3);
@@ -111,7 +111,7 @@ test('planted-bug runs start with the bounded limit, and the config\'s default b
 test('an added test plus an unrelated slow file passes once the slow runs are retried', async () => {
   // A bug in src/util.js makes the suite slow (more than 5× its time) but it still finishes.
   const fx = repo({ 'test/a.check.mjs': ADD + POS5, 'test/h.check.mjs': HALF }, { 'test/b.check.mjs': EXTRA });
-  const run = fakeRunner(({ utilMutated, limit }) => (utilMutated && limit < 60_000 ? timedOut(limit) : null));
+  const run = fakeRunner(({ utilMutated, limit }) => (utilMutated && limit < 45_000 ? timedOut(limit) : null));
   const res = await guard(fx, run);
   assert.equal(res.verdict, 'passed', res.summary);
   const slow = res.detection.mutants.filter((m) => m.file === 'src/util.js');
@@ -119,7 +119,7 @@ test('an added test plus an unrelated slow file passes once the slow runs are re
   for (const m of slow) {
     assert.equal(m.old, 'caught');
     assert.equal(m.new, 'caught');
-    assert.ok(m.retried.every((r) => r.first === 'timed out' && r.timeout_ms === 90_000 && r.retry === 'failed'), JSON.stringify(m.retried));
+    assert.ok(m.retried.every((r) => r.first === 'timed out' && r.timeout_ms === 60_000 && r.retry === 'failed'), JSON.stringify(m.retried));
   }
 });
 

@@ -558,7 +558,7 @@ run git itself.
   Only a check that runs to the end and fails catches a mutant; a timeout, a kill, a spawn
   error or exit 126/127 is retried once (a mutant run's first limit is 5× the check's
   measured time on the new code, at least 30 s, never above its own limit; a timeout is
-  retried with 3× that, never above its own limit) and, if it still
+  retried with 2× that, never above its own limit) and, if it still
   doesn't finish, leaves the mutant not measured on that side. A mutant the old tests didn't
   finish on also runs against the new tests; if they catch it, nothing can have been lost
   on it. Up to 3 mutants still in doubt are then *settled*: the side in doubt runs again
@@ -570,8 +570,8 @@ run git itself.
   costs a person's review; one overloaded throughout, or a suite near its timeout, still
   does (more than 3 mutants in doubt, or runs that don't finish even alone). The bounded
   limits cap what a hung mutant costs: on a suite with a 10-minute limit that takes 1 minute,
-  a 5-minute run plus a 10-minute retry on the old side, 5 minutes on the new side, and 10
-  more if settled. A mutant that slows the code more than 15× and then fails is not measured
+  a 5-minute run plus a 10-minute retry on the old side, 5 minutes on the new side, and 5
+  more if settled. A mutant that slows the code more than 10× and then fails is not measured
   either, so the bounds can add inconclusive results; they never add a pass, and they never
   drop or replace a sampled mutant: the sample and its pool are unchanged.
   A mutant that looks lost (the old tests caught it, the new tests missed it) is *confirmed*:
