@@ -22,9 +22,38 @@ export const RETRY_FACTOR = 3;
  * more: a mutant that runs 5× slower than the suite is as good as hung. Only mutant retries are
  * capped; a run that hits the cap is not measured (inconclusive), never a pass.
  */
-export function retryLimit(limit, baselineMs) {
-  return Math.min(limit * RETRY_FACTOR, Math.max(30_000, 5 * (Number(baselineMs) || 0)));
+export function retryLimit(limit, baselineMs, own) {
+  // A first run that was already bounded by runLimit (below its own limit): the retry gets
+  // RETRY_FACTOR× that, never more than the check's own limit.
+  if (Number(own) > limit) return Math.min(own, limit * RETRY_FACTOR);
+  return Math.min(limit * RETRY_FACTOR, Math.max(RUN_FLOOR_MS, RUN_FACTOR * (Number(baselineMs) || 0)));
 }
+
+/** A planted-bug run's first time limit: this many times the check's measured time... */
+export const RUN_FACTOR = 5;
+/** ...but at least this long. */
+export const RUN_FLOOR_MS = 30_000;
+
+/**
+ * The first time limit of a planted-bug run: RUN_FACTOR× what the check took on the new code
+ * (at least RUN_FLOOR_MS), never more than the check's own limit (`own`). With no measured
+ * time, the check's own limit. A run that hits it is retried (retryLimit) and settled like any
+ * run that didn't finish; it is never a catch and never a pass, so a shorter limit can only
+ * leave a bug not measured (held), never let a weakened test through.
+ */
+export function runLimit(own, baselineMs) {
+  const b = Number(baselineMs) || 0;
+  const cap = Number(own) || Infinity;
+  if (b <= 0) return Number.isFinite(cap) ? cap : undefined;
+  return Math.min(cap, Math.max(RUN_FLOOR_MS, RUN_FACTOR * b));
+}
+
+/**
+ * At most this many planted bugs that look lost (the old tests caught it, the new tests missed
+ * it) are confirmed: both sides run again alone. Only a loss seen again counts as
+ * `detection-dropped`; one that doesn't repeat stays unresolved (held), never passed.
+ */
+export const CONFIRM_MAX = 3;
 
 /**
  * At most this many planted bugs still in doubt after the first pass are run again alone
@@ -204,6 +233,7 @@ async function guardOnce({
   exclude = DEFAULT_EVAL_EXCLUDE,
   guardGlobs = { test: [], runner: [] },
   jobs,
+  defaultTimeoutMs = 600_000,
   logPrefix = 'guard',
   known,
   onPass,
@@ -501,6 +531,14 @@ async function guardOnce({
       timings.plan_ms = Date.now() - planStarted;
     }
     const ordered = [...checks].sort((a, b) => (speed.get(a) ?? 0) - (speed.get(b) ?? 0));
+    // A check's own limit, and the bounded one its planted-bug runs start with (runLimit).
+    const ownLimit = (ob) => Number(ob.timeout_ms) || defaultTimeoutMs;
+    const bounded = (ob) => {
+      const lim = runLimit(ownLimit(ob), speed.get(ob));
+      return lim && lim !== ob.timeout_ms ? { ...ob, timeout_ms: lim } : ob;
+    };
+    // The limit a run in doubt gets when run again (retry, settling, confirming).
+    const againLimit = (ob) => retryLimit(bounded(ob).timeout_ms, speed.get(ob), ownLimit(ob));
     // One side's verdict on a mutant: `by` is the check that caught it, `unfinished` the checks
     // that didn't end normally, `retried` the retries made. Caught means a check ran to the end
     // and failed (`ranAndFailed`, the rule base runs use). A timeout, a signal, a spawn error or
@@ -534,14 +572,14 @@ async function guardOnce({
         const order = first ? [...ordered.filter((ob) => ob.id === first), ...ordered.filter((ob) => ob.id !== first)] : ordered;
         for (const ob of order) {
           if (abandon) return { by: null, unfinished, retried };
-          let r = await run(bucket, ob, copy.dir, { logName: `${logPrefix}-${label}-${ob.id}` });
+          const ob1 = bounded(ob);
+          let r = await run(bucket, ob1, copy.dir, { logName: `${logPrefix}-${label}-${ob.id}` });
           if (retry && !r.passed && !ranAndFailed(r) && !abandon) {
             const firstReason = unfinishedReason(r);
-            // The limit the run hit: its own, or (when it uses the config's default, which
-            // the guard isn't given) how long it ran before it was stopped, which is at least
-            // that limit.
-            const limit = r.timed_out ? Math.max(1, Number(ob.timeout_ms) || Number(r.duration_ms) || 0) : null;
-            const again = limit ? { ...ob, timeout_ms: retryLimit(limit, speed.get(ob)) } : ob;
+            // The limit the run hit: its bounded one, or (with no limit known) how long it ran
+            // before it was stopped, which is at least that limit.
+            const limit = r.timed_out ? Math.max(1, Number(ob1.timeout_ms) || Number(r.duration_ms) || 0) : null;
+            const again = limit ? { ...ob, timeout_ms: retryLimit(limit, speed.get(ob), ownLimit(ob)) } : ob1;
             const rc = fresh();
             try {
               bucket.retries++;
@@ -574,7 +612,8 @@ async function guardOnce({
         const c = copyOf(tplDir);
         try {
           createContainer(c.dir).write(m.file, m.mutatedText);
-          const r = await run(bucket, limits.has(ob.id) ? { ...ob, timeout_ms: limits.get(ob.id) } : ob, c.dir, { logName: `${logPrefix}-${label}-${ob.id}` });
+          // The retry's limit if it had one, else the limit a retry would have had.
+          const r = await run(bucket, { ...ob, timeout_ms: limits.get(ob.id) ?? againLimit(ob) }, c.dir, { logName: `${logPrefix}-${label}-${ob.id}` });
           if (r.passed) continue;
           if (ranAndFailed(r)) return { by: ob.id, unfinished: [], retried: [] };
           unfinished.push({ check: ob.id, reason: unfinishedReason(r) });
@@ -743,8 +782,52 @@ async function guardOnce({
       o.settled = settled;
     }
     if (settledCount) timings.mutants.settle = { wall_ms: Date.now() - settleStarted, mutants: settledCount };
+    // Confirming: a planted bug that looks lost (old caught, new missed) runs again on both
+    // sides, alone, every check, with the limit a retry gets. Under load a test can fail for
+    // reasons of its own (a per-test timeout), which reads as a catch on the old side and an
+    // unrelated file's bug then looks lost on a change that only adds a test. Rules:
+    // - old catches again and new misses again: a real loss (`detection-dropped`).
+    // - anything else (old misses or doesn't finish alone, or new catches or doesn't finish
+    //   alone): unresolved. Held, never passed: evidence that disagrees isn't a pass.
+    // A side settled alone above already has its run alone and isn't run again. Confirming
+    // stops at the first real loss (the verdict is then known) and after CONFIRM_MAX bugs; a
+    // loss not confirmed counts as a loss, as before.
+    const confirmSide = async (tplDir, m, label) => {
+      const bucket = label.endsWith('-old') ? timings.mutants.old : timings.mutants.new;
+      const c = copyOf(tplDir);
+      const unfinished = [];
+      try {
+        createContainer(c.dir).write(m.file, m.mutatedText);
+        for (const ob of ordered) {
+          const r = await run(bucket, { ...ob, timeout_ms: againLimit(ob) }, c.dir, { logName: `${logPrefix}-${label}-${ob.id}` });
+          if (r.passed) continue;
+          if (ranAndFailed(r)) return 'caught';
+          unfinished.push(ob.id);
+        }
+      } finally {
+        c.cleanup();
+      }
+      return unfinished.length ? 'not-measured' : 'missed';
+    };
+    const confirmStarted = Date.now();
+    let confirmedCount = 0;
+    for (let i = 0; i < outcomes.length && confirmedCount < CONFIRM_MAX; i++) {
+      const o = outcomes[i];
+      if (!(o.old === 'caught' && o.new === 'missed')) continue;
+      confirmedCount++;
+      const m = plan.picked[i];
+      const aloneOld = o.settled?.some((s) => s.side === 'old');
+      const aloneNew = o.settled?.some((s) => s.side === 'new');
+      const old = aloneOld ? 'caught' : await confirmSide(oldTpl.dir, m, `m${i}-confirm-old`);
+      const now = old !== 'caught' || aloneNew ? null : await confirmSide(newTpl.dir, m, `m${i}-confirm-new`);
+      o.confirmed = { old, ...(now ? { new: now } : {}) };
+      if (old === 'caught' && (aloneNew || now === 'missed')) break;
+      o.unresolved = true;
+    }
+    if (confirmedCount) timings.mutants.confirm = { wall_ms: Date.now() - confirmStarted, mutants: confirmedCount };
+    const unresolved = outcomes.filter((o) => o.unresolved);
     const baseKilled = outcomes.filter((o) => o.old === 'caught').length;
-    const lost = outcomes.filter((o) => o.old === 'caught' && o.new === 'missed');
+    const lost = outcomes.filter((o) => o.old === 'caught' && o.new === 'missed' && !o.unresolved);
     const oldUnmeasured = outcomes.filter((o) => o.old === 'not-measured' && o.new !== 'caught');
     const newUnmeasured = outcomes.filter((o) => o.old === 'caught' && o.new === 'not-measured');
     const newOnly = outcomes.filter((o) => o.old === 'not-measured' && o.new === 'caught');
@@ -758,6 +841,8 @@ async function guardOnce({
       // Only when used, so results where every run finished are unchanged.
       ...(newOnly.length ? { new_caught_old_unmeasured: newOnly.length } : {}),
       ...(settledCount ? { settled: settledCount } : {}),
+      ...(confirmedCount ? { confirmed: confirmedCount } : {}),
+      ...(unresolved.length ? { unresolved: unresolved.map((o) => ({ ...brief(o), confirmed: o.confirmed })) } : {}),
       // Only when some run didn't finish, so other results are unchanged.
       ...(unmeasured.length ? {
         old_not_measured: oldUnmeasured.length,
@@ -790,7 +875,15 @@ async function guardOnce({
     //   takes precedence: it is the stronger finding and both block.
     // - If no measured mutant is caught by the old tests, a drop can't be measured at all:
     //   inconclusive, as for any such sample.
+    const unsettled = () => {
+      const o = unresolved[0];
+      const how = o.confirmed.old !== 'caught'
+        ? `the old tests caught it once but, run again alone, ${o.confirmed.old === 'missed' ? 'missed it' : "didn't finish"}`
+        : `the new tests missed it once but, run again alone, ${o.confirmed.new === 'caught' ? 'caught it' : "didn't finish"}`;
+      return `${unresolved.length} sampled mutant${unresolved.length > 1 ? 's' : ''} gave different results when run again (e.g. ${o.file}:${o.line} \`${o.before}\` → \`${o.after}\`: ${how}), so it can't be told whether detection dropped`;
+    };
     const gaps = () => [
+      unresolved.length ? unsettled() : '',
       oldUnmeasured.length ? `the old tests didn't finish on ${oldUnmeasured.length} of the ${outcomes.length} sampled mutants, even on ${tried(oldUnmeasured[0])} (e.g. ${example(oldUnmeasured[0])}): they may hang on it (a real infinite loop) or the machine may be overloaded, so it can't be told whether the new tests still catch it` : '',
       newUnmeasured.length ? `the new tests didn't finish on ${newUnmeasured.length} of the ${baseKilled} mutants the old tests caught, even on ${tried(newUnmeasured[0])} (e.g. ${example(newUnmeasured[0])}), so it can't be told whether detection dropped` : '',
     ].filter(Boolean).join('; ');
@@ -807,7 +900,9 @@ async function guardOnce({
       const ex = lost[0];
       return finish('detection-dropped', `the new tests miss ${lost.length} of ${baseKilled} mutants the old tests caught (e.g. ${ex.file}:${ex.line} \`${ex.before}\` → \`${ex.after}\`)${unmeasured.length ? `; also, ${gaps()}` : ''}`);
     }
-    if (unmeasured.length) {
+    if (unmeasured.length || unresolved.length) {
+      // Unresolved: held like a run that didn't finish (not cached, and a test approval doesn't
+      // cover it). Proving again adds evidence; nothing here can turn it into a pass.
       result.detection.result = 'inconclusive';
       return finishUnfinished(`${gaps()}: a person must decide, or prove again with --force once the checks can finish`);
     }
@@ -830,9 +925,14 @@ export async function allSettled(promises) {
   return settled.map((x) => x.value);
 }
 
-/** How many checks run at once by default: one core is left for the rest of the machine. */
+/**
+ * How many checks a guard runs at once by default: at most 2. Test suites use several cores
+ * each; four at once slowed each other several times over (a 27 s suite took minutes), which
+ * cost more than it saved and turned into timeouts. One core is left for the rest of the machine.
+ */
+export const MAX_DEFAULT_JOBS = 2;
 export function defaultJobs() {
-  return Math.min(4, Math.max(1, os.cpus().length - 1));
+  return Math.min(MAX_DEFAULT_JOBS, Math.max(1, os.cpus().length - 1));
 }
 
 /** A counting semaphore: at most `n` holders at once, waiters served in order. */

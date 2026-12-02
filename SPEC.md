@@ -446,17 +446,29 @@ runnable obligations. Every run below is in its own fresh copy of the code.
    **Only a normal failure catches a mutant.** A check catches a mutant only if it ran to
    the end and failed: the same rule as for base runs in part 1. A run that timed out, was
    killed by a signal, couldn't start, or exited 126 or 127 says nothing about whether the
-   tests catch the mutant (under load, a full suite hits the timeout either way). Such a run
-   is retried once, in a fresh copy with the mutant: if it timed out, with
-   min(3× the limit it hit, max(30 s, 5× the check's measured time on the new code)),
-   otherwise with the same limit. A mutant that runs 5× slower than the suite is as good as
-   hung, so the retry needn't wait longer; a retry that hits the cap is not measured, never
-   a pass. It costs at most one extra run per unfinished check and mutant, and none when
-   every run finishes. Worst case, every sampled mutant hangs every check: per mutant, each
-   check's limit plus that cap on the old side and the limit once more on the new side,
-   spread over the parallel jobs, then up to 3 mutants settled one at a time at the cap
-   (below); with the defaults (10 mutants, a 10-minute limit, one check that takes a
-   minute, 4 jobs) about 80 minutes of wall time before the result is `inconclusive`. Only mutant runs are
+   tests catch the mutant (under load, a full suite hits the timeout either way).
+
+   **Bounded limits.** A mutant run's first time limit is 5× the check's measured time on
+   the new code (the new-code baseline), at least 30 s, never more than the check's own limit
+   (`timeout_ms`, else `run.timeout_ms`); with no measured time, the check's own limit. A
+   mutant that makes the suite run 5× slower is as good as hung for a first try. The guard
+   runs at most `jobs` checks at once, by default 2 (CPU cores minus one, at most 2): test
+   suites use several cores each, and four at once slowed each other several times over.
+
+   A run that didn't finish is retried once, in a fresh copy with the mutant: if it timed
+   out, with 3× the bounded limit it hit, never more than the check's own limit (a check whose
+   first run used its own limit: min(3× that, max(30 s, 5× the measured time)), as before),
+   otherwise with the same limit. A retry that hits its limit is not measured, never a pass.
+   It costs at most one extra run per unfinished check and mutant, and none when every run
+   finishes. Worst case, every sampled mutant hangs every check: per mutant, the bounded
+   limit plus the retry on the old side and the bounded limit on the new side, spread over
+   the parallel jobs, then up to 3 mutants settled one at a time at the retry's limit
+   (below). With the defaults (10 mutants, a 10-minute limit, 2 jobs) and one check that
+   takes a minute: 5 + 10 minutes on the old side and 5 on the new, per mutant, so about 130
+   minutes of wall time before the result is `inconclusive` (it was about 80 with 4 jobs and
+   unbounded first runs); with a 27-second suite, about 75. This is the pathological case
+   only: a run that finishes costs what it costs, and fewer suites at once finish sooner.
+   Only mutant runs are
    retried: the baselines in part 1 are not (a baseline that doesn't finish blocks the
    result). A retry that ends normally counts as the run. After a run
    that still didn't finish, the remaining checks still run. The mutant is caught if any
@@ -475,13 +487,30 @@ runnable obligations. Every run below is in its own fresh copy of the code.
    tests didn't catch it, or the old tests caught it and the new tests didn't finish) is run
    again after every other run of the guard has ended, so nothing else of POCP's runs beside
    it: the side in doubt only, old side first, only the checks that didn't finish, each with
-   the longest limit it had on the first pass, no retry. A run that ends normally counts as
+   the longest limit it had on the first pass (or, if it wasn't retried, the limit a retry
+   would have had), no retry. A run that ends normally counts as
    that side's result: if the old tests then miss the mutant it can't be lost; if they catch
    it, the new side must catch it too, settled the same way if it didn't finish. At most 3
    mutants are settled per guard check (`SETTLE_MAX`); more in doubt means the machine or the
    code hangs broadly, and the rest stay in doubt. Settled mutants carry `settled: [{ side,
    result }]`, and `detection.settled` counts them. Settling removes only doubt the machine's
    load caused: a real hang hangs alone too and stays in doubt.
+
+   **Confirming.** A mutant that looks lost (the old tests caught it, the new tests missed
+   it) runs again on both sides, alone, after settling: every check, each with the limit a
+   retry gets. Under load a test can fail for reasons of its own (a per-test timeout), which
+   reads as a catch; a mutant in a file the change never touched then looked lost on a change
+   that only adds a test. Only a loss seen again (the old tests catch it again and the new
+   tests miss it again) counts. Anything else (the old tests miss it or don't finish alone,
+   or the new tests catch it or don't finish alone) leaves it *unresolved*: the evidence
+   disagrees, so the result is `inconclusive` with `unfinished` (not cached, not covered by a
+   test approval; proving again adds evidence), never `passed`. A side settled alone above
+   isn't run again. Confirming stops at the first loss seen again (the verdict is then
+   `detection-dropped`) and after 3 mutants (`CONFIRM_MAX`); a loss not confirmed counts as a
+   loss, as before. Confirmed mutants carry `confirmed: { old, new? }` and, when unresolved,
+   `unresolved: true`; `detection.confirmed` counts them and `detection.unresolved` lists the
+   unresolved ones. Confirming only ever re-runs the same sampled mutants: the sample and the
+   pool it is drawn from are unchanged, and no mutant is dropped or replaced.
 
    A mutant still in doubt after that means the result can't be `passed`: it is
    `inconclusive`, and the summary names the mutant, so a person decides (or the check is

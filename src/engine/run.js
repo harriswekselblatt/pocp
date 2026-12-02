@@ -116,6 +116,9 @@ export function createRun({ root, store, VERSION, config, runner }) {
       checks,
       sourceGlobs,
       mutants: ob.mutants,
+      // A check with no timeout_ms of its own runs with the config's: the guard's bounded
+      // planted-bug limits never go above it.
+      defaultTimeoutMs: cfg.run.timeout_ms,
       seed: seed ?? ob.seed,
       links: cfg.snapshot.link,
       exclude: cfg.eval?.exclude || DEFAULT_EVAL_EXCLUDE,

@@ -144,8 +144,12 @@ test('the retry of a hung mutant is capped by the check\'s measured time, and st
   const res = await runGuardCheck({ root: fx.dir, base: fx.base, rev: fx.rev, changes: fx.changes, checks, sourceGlobs: ['src/**'], links: [], guardGlobs: { test: ['test/**'], runner: [] }, runObligation: fake, seed: 1, mutants: 10, jobs: 3 });
   const hung = at(res, 'return n <= 0;');
   const retry = seen.find((s) => s.log.includes(`-m${res.detection.mutants.indexOf(hung)}-old-loop-retry`));
-  assert.equal(retry.timeout_ms, 30_000, 'not 30 minutes: 5× the measured time, at least 30 s');
-  assert.deepEqual(hung.retried, [{ side: 'old', check: 'loop', first: 'timed out', timeout_ms: 30_000, retry: 'timed out' }]);
+  // 1.6: the first run is bounded too (5× the measured time, at least 30 s), and the retry
+  // gets 3× that: 2 minutes in all on this hang, not 10 + 30.
+  const firstRun = seen.find((s) => s.log.endsWith(`-m${res.detection.mutants.indexOf(hung)}-old-loop`));
+  assert.equal(firstRun.timeout_ms, 30_000, 'the first run: 5× the measured time, at least 30 s, not 10 minutes');
+  assert.equal(retry.timeout_ms, 90_000, 'not 30 minutes: 3× the bounded limit');
+  assert.deepEqual(hung.retried, [{ side: 'old', check: 'loop', first: 'timed out', timeout_ms: 90_000, retry: 'timed out' }]);
   assert.equal(hung.old, 'not-measured');
   assert.equal(res.verdict, 'inconclusive', res.summary);
   assert.equal(res.passed, false);

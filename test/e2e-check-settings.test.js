@@ -118,9 +118,11 @@ test("every guard run keeps the check's settings: both baselines, the mutants an
   for (const side of ['-new-', '-old-', '-m0-old-']) assert.ok(runs.some((r) => r.name.includes(side)), `ran ${side}: ${runs.map((r) => r.name)}`);
   const retries = runs.filter((r) => r.name.endsWith('-retry'));
   assert.ok(retries.length, 'a mutant run that timed out was retried');
-  keepsSettings(runs.filter((r) => !r.name.endsWith('-retry')));
-  // A retry raises only the time limit: everything else is the check as written.
-  keepsSettings(retries, { timeout: false });
+  keepsSettings(runs.filter((r) => !r.name.endsWith('-retry') && !/-m\d+-/.test(r.name)));
+  // A planted-bug run, and its retry, change only the time limit (bounded by the check's
+  // measured time, never above its own): everything else is the check as written.
+  keepsSettings(runs.filter((r) => /-m\d+-/.test(r.name)), { timeout: false });
+  for (const r of runs.filter((x) => /-m\d+-/.test(x.name) && !x.name.endsWith('-retry'))) assert.ok(r.ob.timeout_ms <= RULE.timeout_ms, r.name);
   for (const r of retries) assert.ok(Number.isInteger(r.ob.timeout_ms) && r.ob.timeout_ms > 0);
 });
 

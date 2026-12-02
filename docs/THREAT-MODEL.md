@@ -556,8 +556,9 @@ run git itself.
   can't judge the change, and a person must. The base is checked per required check, so a
   check that was already red hides any behavior change it would otherwise have caught.
   Only a check that runs to the end and fails catches a mutant; a timeout, a kill, a spawn
-  error or exit 126/127 is retried once (for a timeout, with 3× the time limit but at most
-  5× the check's measured time on the new code, or 30 s if that's more) and, if it still
+  error or exit 126/127 is retried once (a mutant run's first limit is 5× the check's
+  measured time on the new code, at least 30 s, never above its own limit; a timeout is
+  retried with 3× that, never above its own limit) and, if it still
   doesn't finish, leaves the mutant not measured on that side. A mutant the old tests didn't
   finish on also runs against the new tests; if they catch it, nothing can have been lost
   on it. Up to 3 mutants still in doubt are then *settled*: the side in doubt runs again
@@ -567,11 +568,22 @@ run git itself.
   slip a weakened test through; settling the old side first means a weakened test whose old
   version was only slow is caught as a drop. A machine busy only part of the time no longer
   costs a person's review; one overloaded throughout, or a suite near its timeout, still
-  does (more than 3 mutants in doubt, or runs that don't finish even alone). The cap bounds
-  what a hung mutant costs: on a suite with a 10-minute limit that takes 1 minute, the run
-  plus a 5-minute retry on the old side, 10 minutes on the new side, and 5 more if settled
-  (the first two were 40 minutes uncapped). A mutant that only slows the code more than 5× and then fails
-  is not measured either, so the cap can add inconclusive results; it never adds a pass. A test runner that dies by a signal on a mutant (a native crash)
+  does (more than 3 mutants in doubt, or runs that don't finish even alone). The bounded
+  limits cap what a hung mutant costs: on a suite with a 10-minute limit that takes 1 minute,
+  a 5-minute run plus a 10-minute retry on the old side, 5 minutes on the new side, and 10
+  more if settled. A mutant that slows the code more than 15× and then fails is not measured
+  either, so the bounds can add inconclusive results; they never add a pass, and they never
+  drop or replace a sampled mutant: the sample and its pool are unchanged.
+  A mutant that looks lost (the old tests caught it, the new tests missed it) is *confirmed*:
+  both sides run again alone. Under load a test can fail for a reason of its own (its own
+  per-test timeout), which reads as a catch, and a bug in a file the change never touched
+  then looked lost on a change that only added a test. Only a loss seen again is
+  `detection-dropped`; one that doesn't repeat is unresolved, `inconclusive` (held, never
+  passed). An attacker gains nothing from this: a test deleted for real loses the mutant
+  again when run alone, so the loss repeats; making the old tests' catch flaky (code that
+  behaves at random) only turns the drop into an unresolved hold, which still blocks, and no
+  number of re-runs makes it pass. At most 3 losses are confirmed per check; the rest count
+  as losses, as before. A test runner that dies by a signal on a mutant (a native crash)
   counts as not measured, not caught, so it too is inconclusive. Only mutant runs are
   retried: a baseline run that doesn't finish blocks without a retry. If the old tests
   don't finish on the new code (a timeout, a signal, a spawn error) but pass on the base,
