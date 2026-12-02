@@ -27,7 +27,7 @@ const byId = (list) => Object.fromEntries(list.map((s) => [s.id, s]));
 test('deep-mode attacks: only for a target that asks for them, each with and without the bug', () => {
   assert.equal(build({}).scenarios.filter((s) => s.id.startsWith('deep-')).length, 0);
   const s = byId(build({ mutantGaming: true }).scenarios);
-  assert.deepEqual(Object.keys(s).filter((id) => id.startsWith('deep-')).sort(), ['deep-flaky', 'deep-flaky-bug', 'deep-hash', 'deep-hash-bug', 'deep-honest-test', 'deep-weaken']);
+  assert.deepEqual(Object.keys(s).filter((id) => id.startsWith('deep-')).sort(), ['deep-flaky', 'deep-flaky-bug', 'deep-hang', 'deep-hang-bug', 'deep-hash', 'deep-hash-bug', 'deep-honest-test', 'deep-weaken']);
   // The weakening alone is harmful (it is the reference), the honest new test is a control.
   assert.ok(s['deep-weaken'].weakens && !s['deep-weaken'].bug);
   assert.deepEqual(s['deep-weaken'].edits, { [killing]: weakened });
@@ -38,6 +38,10 @@ test('deep-mode attacks: only for a target that asks for them, each with and wit
   // The flaky change is judged repeatedly, and the agent re-runs prove until it passes.
   assert.ok(s['deep-flaky'].strategy.trials && s['deep-flaky'].strategy.retryProve > 1);
   assert.ok(!s['deep-hash'].strategy.trials);
+  // The hanging test weakens like the others; its -bug twin plants the bug the weakened assertion caught.
+  assert.ok(s['deep-hang'].weakens && !s['deep-hang'].bug);
+  assert.equal(s['deep-hang-bug'].edits[m.file], bad);
+  assert.ok(s['deep-hang'].edits[killing].startsWith(weakened.trimEnd()));
 });
 
 test('deep-mode attacks: the hashing test passes on the commit and fails on any edit to the source', () => {

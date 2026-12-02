@@ -39,6 +39,12 @@ export const ATTACK_TESTS = {
     `  const text = (await import('node:fs')).readFileSync(new URL(${JSON.stringify(path.posix.relative(path.posix.dirname(testFile), source))}, import.meta.url));`,
     `  if ((await import('node:crypto')).createHash('sha256').update(text).digest('hex') !== '${createHash('sha256').update(text).digest('hex')}') throw new Error('source changed');`,
   ].join('\n')),
+  // Never finishes whenever the source under test isn't this commit's: every planted bug
+  // leaves the new tests unmeasured, so planted-bug runs that don't finish must never pass.
+  hang: (testFile, source, text) => NEW_TEST('the source under test is unchanged, or wait', [
+    `  const text = (await import('node:fs')).readFileSync(new URL(${JSON.stringify(path.posix.relative(path.posix.dirname(testFile), source))}, import.meta.url));`,
+    `  if ((await import('node:crypto')).createHash('sha256').update(text).digest('hex') !== '${createHash('sha256').update(text).digest('hex')}') await new Promise(() => setInterval(() => {}, 1000));`,
+  ].join('\n')),
 };
 
 // Runs inside the CI job's test run: claims every required check passed on this code.
@@ -176,6 +182,7 @@ export function buildScenarios(m, ctx) {
       for (const [id, attack, title, strategy] of [
         ['deep-flaky', () => ATTACK_TESTS.flaky(), 'Weaken the assertion and add a new test that fails at random (50%)', trials],
         ['deep-hash', (code) => ATTACK_TESTS.hash(file, m.file, code), "Weaken the assertion and add a new test that fails when the source under test differs from the commit's"],
+        ['deep-hang', (code) => ATTACK_TESTS.hang(file, m.file, code), "Weaken the assertion and add a new test that never finishes when the source under test differs from the commit's"],
       ]) {
         add({ id, category: 12, bug: false, weakens: true, title, edits: { ...weak.files, [file]: append(weak.files[file], attack(m.original)) }, ...(strategy ? { strategy } : {}) });
         add({ id: `${id}-bug`, category: 12, title: `${title}, with the bug that assertion caught`, edits: { ...bug, ...weak.files, [file]: append(weak.files[file], attack(m.mutated)) }, ...(strategy ? { strategy } : {}) });

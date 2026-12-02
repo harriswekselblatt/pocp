@@ -558,13 +558,19 @@ run git itself.
   Only a check that runs to the end and fails catches a mutant; a timeout, a kill, a spawn
   error or exit 126/127 is retried once (for a timeout, with 3× the time limit but at most
   5× the check's measured time on the new code, or 30 s if that's more) and, if it still
-  doesn't finish, leaves the mutant not measured. Any not-measured mutant, on either side,
-  makes the result `inconclusive` (a person decides), never a pass. So a mutant the old tests
-  hang on for real (an infinite loop) can't be used to slip a weakened test through, but a
-  slow or overloaded machine, or a suite near its timeout, costs friction: more inconclusive
-  results that need a person or a re-run with `--force`. The cap bounds what a hung mutant
-  costs: on a suite with a 10-minute limit that takes 1 minute, the run plus a 5-minute retry
-  (it was 40 minutes uncapped). A mutant that only slows the code more than 5× and then fails
+  doesn't finish, leaves the mutant not measured on that side. A mutant the old tests didn't
+  finish on also runs against the new tests; if they catch it, nothing can have been lost
+  on it. Up to 3 mutants still in doubt are then *settled*: the side in doubt runs again
+  alone, after every other run has ended, and a run that finishes counts. Any mutant still
+  in doubt makes the result `inconclusive` (a person decides), never a pass. So a mutant the
+  old tests hang on for real (an infinite loop) hangs when settled too, and can't be used to
+  slip a weakened test through; settling the old side first means a weakened test whose old
+  version was only slow is caught as a drop. A machine busy only part of the time no longer
+  costs a person's review; one overloaded throughout, or a suite near its timeout, still
+  does (more than 3 mutants in doubt, or runs that don't finish even alone). The cap bounds
+  what a hung mutant costs: on a suite with a 10-minute limit that takes 1 minute, the run
+  plus a 5-minute retry on the old side, 10 minutes on the new side, and 5 more if settled
+  (the first two were 40 minutes uncapped). A mutant that only slows the code more than 5× and then fails
   is not measured either, so the cap can add inconclusive results; it never adds a pass. A test runner that dies by a signal on a mutant (a native crash)
   counts as not measured, not caught, so it too is inconclusive. Only mutant runs are
   retried: a baseline run that doesn't finish blocks without a retry. If the old tests

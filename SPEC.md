@@ -452,10 +452,11 @@ runnable obligations. Every run below is in its own fresh copy of the code.
    otherwise with the same limit. A mutant that runs 5× slower than the suite is as good as
    hung, so the retry needn't wait longer; a retry that hits the cap is not measured, never
    a pass. It costs at most one extra run per unfinished check and mutant, and none when
-   every run finishes. Worst case, every sampled mutant hangs every check: each check's
-   limit plus that cap per mutant on a side, spread over the parallel jobs; with the
-   defaults (10 mutants, a 10-minute limit, one check that takes a minute, 4 jobs) about 40
-   minutes of wall time before the result is `inconclusive` (100 minutes without the cap). Only mutant runs are
+   every run finishes. Worst case, every sampled mutant hangs every check: per mutant, each
+   check's limit plus that cap on the old side and the limit once more on the new side,
+   spread over the parallel jobs, then up to 3 mutants settled one at a time at the cap
+   (below); with the defaults (10 mutants, a 10-minute limit, one check that takes a
+   minute, 4 jobs) about 80 minutes of wall time before the result is `inconclusive`. Only mutant runs are
    retried: the baselines in part 1 are not (a baseline that doesn't finish blocks the
    result). A retry that ends normally counts as the run. After a run
    that still didn't finish, the remaining checks still run. The mutant is caught if any
@@ -466,15 +467,30 @@ runnable obligations. Every run below is in its own fresh copy of the code.
    normally nothing is retried, this is the same as stopping at the first failure, and the
    result is unchanged.
 
-   A mutant that isn't measured, on either side, means the result can't be `passed`: it is
+   A mutant the old tests didn't finish on also runs against the new tests (without a
+   retry). If the new tests catch it, it is no gap: whatever the old tests did, the new tests
+   still catch it (`detection.new_caught_old_unmeasured` counts these).
+
+   **Settling.** A mutant still *in doubt* (the old tests didn't finish on it and the new
+   tests didn't catch it, or the old tests caught it and the new tests didn't finish) is run
+   again after every other run of the guard has ended, so nothing else of POCP's runs beside
+   it: the side in doubt only, old side first, only the checks that didn't finish, each with
+   the longest limit it had on the first pass, no retry. A run that ends normally counts as
+   that side's result: if the old tests then miss the mutant it can't be lost; if they catch
+   it, the new side must catch it too, settled the same way if it didn't finish. At most 3
+   mutants are settled per guard check (`SETTLE_MAX`); more in doubt means the machine or the
+   code hangs broadly, and the rest stay in doubt. Settled mutants carry `settled: [{ side,
+   result }]`, and `detection.settled` counts them. Settling removes only doubt the machine's
+   load caused: a real hang hangs alone too and stays in doubt.
+
+   A mutant still in doubt after that means the result can't be `passed`: it is
    `inconclusive`, and the summary names the mutant, so a person decides (or the check is
    proved again with `--force` once it can finish). A pass rests on evidence that every
    sampled mutant the old tests catch, the new tests catch too.
    - *Old side:* the old tests may hang on the mutant for real (an infinite loop it causes,
      which is how they "catch" it) or the machine was too loaded; the guard can't tell which.
      Counting it as caught would let load raise the bar for the new tests; counting it as not
-     caught would let a change delete the only test that hangs on it. The mutant doesn't run
-     on the new side.
+     caught would let a change delete the only test that hangs on it.
    - *New side:* the old tests caught the mutant normally and the new tests' run didn't
      finish, so whether detection dropped is unknown.
    - A mutant the new tests measurably miss is a drop on its own, so `detection-dropped`

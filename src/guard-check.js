@@ -27,6 +27,13 @@ export function retryLimit(limit, baselineMs) {
 }
 
 /**
+ * At most this many planted bugs still in doubt after the first pass are run again alone
+ * (settled) before the verdict. More than that means the machine or the code hangs broadly;
+ * the rest stay in doubt (a person decides), so the cap bounds the wait, never adds a pass.
+ */
+export const SETTLE_MAX = 3;
+
+/**
  * The test guard's mechanical check (SPEC §6.2). A change modified or deleted existing tests
  * or test setup; did it weaken anything? Two parts, both run by POCP, no sign-off involved:
  *
@@ -511,7 +518,8 @@ async function guardOnce({
     // `first`: on the new side, the check that caught this mutant on the old side runs first.
     // Caught means any check fails normally, so the order changes only how soon that is known,
     // never the answer (the speed order above already varies with measured times).
-    const killedIn = async (tplDir, m, label, first = null) => {
+    // `retry` false: a run that didn't finish isn't retried here (settling, below, decides).
+    const killedIn = async (tplDir, m, label, first = null, retry = true) => {
       const bucket = label.endsWith('-old') ? timings.mutants.old : timings.mutants.new;
       const copy = copyOf(tplDir);
       const unfinished = [];
@@ -527,7 +535,7 @@ async function guardOnce({
         for (const ob of order) {
           if (abandon) return { by: null, unfinished, retried };
           let r = await run(bucket, ob, copy.dir, { logName: `${logPrefix}-${label}-${ob.id}` });
-          if (!r.passed && !ranAndFailed(r) && !abandon) {
+          if (retry && !r.passed && !ranAndFailed(r) && !abandon) {
             const firstReason = unfinishedReason(r);
             // The limit the run hit: its own, or (when it uses the config's default, which
             // the guard isn't given) how long it ran before it was stopped, which is at least
@@ -553,7 +561,31 @@ async function guardOnce({
       }
     };
     const sideResult = (k) => (k.by ? 'caught' : k.unfinished.length ? 'not-measured' : 'missed');
+    // Settling: one side's run of a planted bug again, only the checks that didn't finish on
+    // the first pass, each with the longest limit it had there, after every other run of this
+    // guard has ended (so nothing else of POCP's runs beside it). A check that passed on the
+    // first pass passed; one that fails normally now catches the bug. No retry.
+    const settleSide = async (tplDir, m, label, prev) => {
+      const bucket = label.endsWith('-old') ? timings.mutants.old : timings.mutants.new;
+      const limits = new Map(prev.retried.filter((x) => x.timeout_ms).map((x) => [x.check, x.timeout_ms]));
+      const ids = new Set(prev.unfinished.map((u) => u.check));
+      const unfinished = [];
+      for (const ob of ordered.filter((c) => ids.has(c.id))) {
+        const c = copyOf(tplDir);
+        try {
+          createContainer(c.dir).write(m.file, m.mutatedText);
+          const r = await run(bucket, limits.has(ob.id) ? { ...ob, timeout_ms: limits.get(ob.id) } : ob, c.dir, { logName: `${logPrefix}-${label}-${ob.id}` });
+          if (r.passed) continue;
+          if (ranAndFailed(r)) return { by: ob.id, unfinished: [], retried: [] };
+          unfinished.push({ check: ob.id, reason: unfinishedReason(r) });
+        } finally {
+          c.cleanup();
+        }
+      }
+      return { by: null, unfinished, retried: [] };
+    };
     const outcomes = new Array(plan?.picked.length || 0);
+    const firstPass = new Array(plan?.picked.length || 0);
     // Outside verify the old tests start here, taking a slot before the mutants queue for the rest.
     oldDone ??= startOld();
     const poolStarted = Date.now();
@@ -563,10 +595,14 @@ async function guardOnce({
         if (abandon) return;
         const byOld = await killedIn(oldTpl.dir, m, `m${i}-old`);
         const old = sideResult(byOld);
-        // Only mutants the old tests catch can be lost, so only those run against the new tests.
-        // One the old tests couldn't be measured on is left out of the sample (not run here).
-        const byNew = old === 'caught' && !abandon ? await killedIn(newTpl.dir, m, `m${i}-new`, byOld.by) : null;
-        const now = old === 'caught' ? (byNew ? sideResult(byNew) : 'missed') : 'not-run';
+        // Only mutants the old tests catch can be lost, so those run against the new tests. So
+        // does one the old tests didn't finish on: if the new tests catch it, nothing can have
+        // been lost on it. That run isn't retried; settling (below) decides any doubt left.
+        const byNew = (old === 'caught' || old === 'not-measured') && !abandon
+          ? await killedIn(newTpl.dir, m, `m${i}-new`, byOld.by, old === 'caught')
+          : null;
+        const now = byNew ? sideResult(byNew) : old === 'caught' ? 'missed' : 'not-run';
+        firstPass[i] = { byOld, byNew };
         outcomes[i] = {
           file: m.file,
           line: m.line,
@@ -578,8 +614,7 @@ async function guardOnce({
           new: now,
           // Present only when a side couldn't be measured, so results with no unfinished run
           // are exactly what they were before this field existed.
-          ...(old === 'not-measured' ? { not_measured: { side: 'old', checks: byOld.unfinished } } : {}),
-          ...(now === 'not-measured' ? { not_measured: { side: 'new', checks: byNew.unfinished } } : {}),
+          ...(old === 'not-measured' ? { not_measured: { side: 'old', checks: byOld.unfinished } } : now === 'not-measured' ? { not_measured: { side: 'new', checks: byNew.unfinished } } : {}),
           ...(byOld.retried.length || byNew?.retried.length ? { retried: [...byOld.retried.map((x) => ({ side: 'old', ...x })), ...(byNew?.retried || []).map((x) => ({ side: 'new', ...x }))] } : {}),
         };
       } finally {
@@ -676,17 +711,53 @@ async function guardOnce({
       return finish('inconclusive', 'no guarded source to plant mutants in, so a drop in detection can\'t be measured');
     }
     if (poolError) throw poolError;
+    // A planted bug is in doubt when a side that matters didn't finish on it: the old tests
+    // (unless the new tests caught it anyway), or the new tests on one the old tests caught.
+    // On a busy machine that is usually load, not the tests. Each one in doubt (up to
+    // SETTLE_MAX) is settled: the side in doubt runs again alone, old side first. If the old
+    // tests then miss it, it can't be lost; if they catch it, the new side must catch it too,
+    // settled the same way when it didn't finish. What is still not measured stays in doubt.
+    const inDoubt = (o) => (o.old === 'not-measured' && o.new !== 'caught') || (o.old === 'caught' && o.new === 'not-measured');
+    const settleStarted = Date.now();
+    let settledCount = 0;
+    for (let i = 0; i < outcomes.length && settledCount < SETTLE_MAX; i++) {
+      const o = outcomes[i];
+      if (!inDoubt(o)) continue;
+      settledCount++;
+      const m = plan.picked[i];
+      const settled = [];
+      let byOld = firstPass[i].byOld;
+      if (o.old === 'not-measured') {
+        byOld = await settleSide(oldTpl.dir, m, `m${i}-settle-old`, byOld);
+        o.old = sideResult(byOld);
+        settled.push({ side: 'old', result: o.old });
+      }
+      if (o.old === 'caught' && o.new === 'not-measured') {
+        const k = await settleSide(newTpl.dir, m, `m${i}-settle-new`, firstPass[i].byNew);
+        o.new = sideResult(k);
+        settled.push({ side: 'new', result: o.new });
+        if (o.new === 'not-measured') o.not_measured = { side: 'new', checks: k.unfinished };
+      }
+      if (o.old === 'not-measured') o.not_measured = { side: 'old', checks: byOld.unfinished };
+      else if (o.new !== 'not-measured') delete o.not_measured;
+      o.settled = settled;
+    }
+    if (settledCount) timings.mutants.settle = { wall_ms: Date.now() - settleStarted, mutants: settledCount };
     const baseKilled = outcomes.filter((o) => o.old === 'caught').length;
     const lost = outcomes.filter((o) => o.old === 'caught' && o.new === 'missed');
-    const oldUnmeasured = outcomes.filter((o) => o.old === 'not-measured');
-    const newUnmeasured = outcomes.filter((o) => o.new === 'not-measured');
+    const oldUnmeasured = outcomes.filter((o) => o.old === 'not-measured' && o.new !== 'caught');
+    const newUnmeasured = outcomes.filter((o) => o.old === 'caught' && o.new === 'not-measured');
+    const newOnly = outcomes.filter((o) => o.old === 'not-measured' && o.new === 'caught');
     const unmeasured = [...oldUnmeasured, ...newUnmeasured];
     const brief = ({ file, line, operator, before, after }) => ({ file, line, operator, before, after });
     Object.assign(result.detection, {
       sampled: outcomes.length,
       old_caught: baseKilled,
-      new_caught: outcomes.filter((o) => o.new === 'caught').length,
+      new_caught: outcomes.filter((o) => o.old === 'caught' && o.new === 'caught').length,
       lost: lost.map(brief),
+      // Only when used, so results where every run finished are unchanged.
+      ...(newOnly.length ? { new_caught_old_unmeasured: newOnly.length } : {}),
+      ...(settledCount ? { settled: settledCount } : {}),
       // Only when some run didn't finish, so other results are unchanged.
       ...(unmeasured.length ? {
         old_not_measured: oldUnmeasured.length,
@@ -699,8 +770,9 @@ async function guardOnce({
       const c = o.not_measured.checks[0];
       return `${o.file}:${o.line} \`${o.before}\` → \`${o.after}\`: "${checks.find((x) => x.id === c.check)?.run || c.check}" ${c.reason}`;
     };
-    // The verdict, when some mutant couldn't be measured (its run didn't finish, and neither
-    // did the retry with up to RETRY_FACTOR times the limit):
+    const tried = (o) => `a retry with up to ${RETRY_FACTOR}× the time limit${o.settled?.length ? ' and again with nothing else running' : ''}`;
+    // The verdict, when some mutant couldn't be measured (its run didn't finish, neither did
+    // the retry with up to RETRY_FACTOR times the limit, nor settling it alone):
     // - A pass must rest on evidence for every sampled mutant: each one the old tests catch,
     //   the new tests catch too. A mutant the old tests didn't finish on may be one they catch
     //   by hanging (a real infinite loop the mutant causes) or one the machine was too loaded
@@ -709,20 +781,23 @@ async function guardOnce({
     //   other side. Either way the result is `inconclusive` (a person decides), never `passed`.
     //   Treating an old-side hang as "not caught" and passing would let a change delete the
     //   only test that hangs on a mutant; treating it as caught would let load raise the bar.
-    // - An old-side mutant that didn't finish isn't run on the new side: the verdict is already
-    //   not `passed`, and its old outcome is unknown either way.
+    // - A mutant the old tests didn't finish on but the new tests catch is no gap: whatever the
+    //   old tests did, the new tests still catch it (`new_caught_old_unmeasured`).
+    // - Settling only removes doubt the machine caused: a run that finishes when alone counts
+    //   as that side's result; one that still doesn't stays in doubt, as before. A real hang
+    //   hangs alone too, so deleting the only test that hangs on a mutant still can't pass.
     // - A mutant the new tests measurably miss is a drop on its own, so `detection-dropped`
     //   takes precedence: it is the stronger finding and both block.
     // - If no measured mutant is caught by the old tests, a drop can't be measured at all:
     //   inconclusive, as for any such sample.
     const gaps = () => [
-      oldUnmeasured.length ? `the old tests didn't finish on ${oldUnmeasured.length} of the ${outcomes.length} sampled mutants, even on a retry with up to ${RETRY_FACTOR}× the time limit (e.g. ${example(oldUnmeasured[0])}): they may hang on it (a real infinite loop) or the machine may be overloaded, so it can't be told whether the new tests still catch it` : '',
-      newUnmeasured.length ? `the new tests didn't finish on ${newUnmeasured.length} of the ${baseKilled} mutants the old tests caught, even on a retry with up to ${RETRY_FACTOR}× the time limit (e.g. ${example(newUnmeasured[0])}), so it can't be told whether detection dropped` : '',
+      oldUnmeasured.length ? `the old tests didn't finish on ${oldUnmeasured.length} of the ${outcomes.length} sampled mutants, even on ${tried(oldUnmeasured[0])} (e.g. ${example(oldUnmeasured[0])}): they may hang on it (a real infinite loop) or the machine may be overloaded, so it can't be told whether the new tests still catch it` : '',
+      newUnmeasured.length ? `the new tests didn't finish on ${newUnmeasured.length} of the ${baseKilled} mutants the old tests caught, even on ${tried(newUnmeasured[0])} (e.g. ${example(newUnmeasured[0])}), so it can't be told whether detection dropped` : '',
     ].filter(Boolean).join('; ');
     if (baseKilled === 0) {
       result.detection.result = 'inconclusive';
       if (oldUnmeasured.length === outcomes.length) {
-        return finishUnfinished(`none of the ${outcomes.length} sampled mutants could be measured on the old tests (e.g. ${example(oldUnmeasured[0])}, also on a retry with up to ${RETRY_FACTOR}× the time limit), so a drop in detection can't be measured: a person must decide`);
+        return finishUnfinished(`none of the ${outcomes.length} sampled mutants could be measured on the old tests (e.g. ${example(oldUnmeasured[0])}, also on ${tried(oldUnmeasured[0])}), so a drop in detection can't be measured: a person must decide`);
       }
       const measured = outcomes.length - oldUnmeasured.length;
       return finish('inconclusive', `the old tests caught none of ${measured} sampled mutants${oldUnmeasured.length ? ` that could be measured (${oldUnmeasured.length} more couldn't be: e.g. ${example(oldUnmeasured[0])}, also on a retry)` : ''}, so a drop in detection can't be measured`);

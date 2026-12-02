@@ -98,15 +98,18 @@ test('deleting the only test that hangs on a mutant is never a pass: inconclusiv
   const { res, seen } = await guard(fx, checks);
   const hung = at(res, 'return n <= 0;');
   assert.equal(hung.old, 'not-measured');
-  assert.equal(hung.new, 'not-run');
+  // The new tests run on it too (they miss it), so the hang is settled alone: it hangs again.
+  assert.equal(hung.new, 'missed');
+  assert.deepEqual(hung.settled, [{ side: 'old', result: 'not-measured' }]);
   assert.deepEqual(hung.not_measured, { side: 'old', checks: [{ check: 'loop', reason: 'timed out' }] });
   const i = res.detection.mutants.indexOf(hung);
   assert.deepEqual(seen.filter((s) => s.log.includes(`-m${i}-old-loop`)).map((s) => s.timeout_ms), [TIMEOUT_MS, TIMEOUT_MS * RETRY_FACTOR], 'retried once with 3× the limit');
+  assert.deepEqual(seen.filter((s) => s.log.includes(`-m${i}-settle-old-`)).map((s) => s.timeout_ms), [TIMEOUT_MS * RETRY_FACTOR], 'settled with the retry\'s limit, only the check that hung');
   assert.equal(at(res, 'return a - b;').new, 'caught');
   assert.equal(res.detection.lost.length, 0, 'no measured loss');
   assert.equal(res.verdict, 'inconclusive', res.summary);
   assert.equal(res.passed, false);
-  assert.match(res.summary, /the old tests didn't finish on 1 of the 3 sampled mutants, even on a retry with up to 3× the time limit \(e\.g\. src\/math\.js:6 `return n > 0;` → `return n <= 0;`: "node test\/loop\.check\.mjs" timed out\): they may hang on it \(a real infinite loop\) or the machine may be overloaded/);
+  assert.match(res.summary, /the old tests didn't finish on 1 of the 3 sampled mutants, even on a retry with up to 3× the time limit and again with nothing else running \(e\.g\. src\/math\.js:6 `return n > 0;` → `return n <= 0;`: "node test\/loop\.check\.mjs" timed out\): they may hang on it \(a real infinite loop\) or the machine may be overloaded/);
   assert.match(res.summary, /a person must decide/);
 });
 
