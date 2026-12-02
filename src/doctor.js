@@ -128,6 +128,11 @@ export async function runDoctor(engine, { base, offline = false } = {}) {
     if (keys.length) add({ id: 'policy_keys', status: 'warning', what: keys.slice(0, 3).join('; ') + (keys.length > 3 ? ` (and ${keys.length - 3} more)` : ''), why: 'POCP ignores keys it doesn\'t know, so a misspelled setting is silently off', fix: 'correct each key, or start it with "$" to keep it as a comment; "pocp rules check" lists them all' });
   }
 
+  // POCP's own files must reach git: a repository that already ignores `.proof/` (its own scripts
+  // may write there) would have the hooks judge with rules git never saw.
+  const ignored = ['.proof/rules.json', '.proof/config.json'].filter((f) => fs.existsSync(path.join(root, f)) && g.git(root, ['check-ignore', '-q', '--no-index', f], { allowFail: true }) !== null);
+  if (ignored.length) add({ id: 'proof-ignored', status: 'problem', what: `git ignores ${ignored.join(' and ')}`, why: "a .gitignore rule covers POCP's folder, so its rules can't be committed and the hooks would judge with rules git never saw", fix: 'keep your own files ignored but let POCP\'s through: in .gitignore, replace ".proof/" with ".proof/*" and add the lines "!.proof/rules.json", "!.proof/config.json" and "!.proof/packets/"' });
+
   // 2. Hooks installed and able to find pocp.
   const h = hooksHealth(root);
   const broken = Object.entries(h.hooks).filter(([, st]) => st === 'broken' || st === 'never runs');
@@ -227,6 +232,8 @@ export async function runDoctor(engine, { base, offline = false } = {}) {
   const scope = adoptionScope(root, base || verifyBase(root, plan.branch), cfg);
   if (!scope.known) add({ id: 'adoption-scope', status: 'skipped', what: `base ${scope.base} not found (pass --base <rev>)` });
   else if (scope.adopted) add({ id: 'adoption-scope', status: 'ok', what: `${scope.base} already has POCP` });
+  // Local mode: no CI and no adoption pull request (commit on the default branch), so there are no two verdicts to keep apart.
+  else if (local) add({ id: 'adoption-scope', status: 'skipped', what: 'local mode: no adoption pull request, so other files in it are fine' });
   else if (scope.extra.length) {
     add({ id: 'adoption-scope', status: 'problem', what: `this adoption branch also changes ${scope.extra.length} other file(s): ${scope.extra.slice(0, 6).join(', ')}${scope.extra.length > 6 ? ' …' : ''}`, why: `until POCP is on ${scope.base}, CI judges with default rules while your hooks use this branch's, so these changes get two different verdicts`, fix: 'move them to a pull request opened after the adoption merges; the adoption PR should carry only .proof/ and CI files' });
   } else {

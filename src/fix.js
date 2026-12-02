@@ -304,7 +304,8 @@ export function formatFix(r) {
     if (x.why) lines.push(`    why: ${x.why}`);
     lines.push(`    the one action: ${x.next}`);
   }
-  if (r.hold?.command) lines.push(`  the maintainer approves with: ${r.hold.command}`);
+  if (r.hold?.command) lines.push(`  ${r.gate?.local_mode ? 'you approve with' : 'the maintainer approves with'}: ${r.hold.command}`);
+  if (r.hold?.who) lines.push(`  ${r.hold.who}`);
   if (r.advice) lines.push(`  ${r.advice}`);
   return lines.join('\n');
 }

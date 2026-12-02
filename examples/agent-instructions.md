@@ -54,6 +54,24 @@ hold comment on the pull request (it also names the files and test lines to look
 shorten, soften or reword it, and never hand over a bare label command or the status line
 alone: the person adding the label needs to know what they are accepting.
 
+**In local mode** (`ci.mode` "local": no CI, no labels)
+
+The person approves by running one `pocp verify` command themselves, before merging. `pocp fix`,
+`pocp gate` and the hooks print it after "you approve with:", and `--json` gives it as
+`hold.command`, with `hold.who` saying who may run it. As soon as POCP holds a change, and
+before the user asks how, tell them in plain words:
+
+1. that the change is held and that only they can approve it;
+2. what is held and why, in POCP's words (`hold.items[].reason`), and what running the command
+   means (`hold.items[].means`);
+3. the one command, in a code block, to run in their own terminal after reading why.
+
+Many users don't read code or use a terminal, so offer to walk them through it, but never run
+the command, an `--accept-*` flag, or `pocp approvals --approve` yourself, and never say you will
+"handle the sign-off". Don't ask "have you approved packet p-…?": the user can't know what that
+means. If a check didn't finish (a timeout), re-run it or find the hang first; ask the person only
+when it still can't finish.
+
 **Never**
 
 - Edit files in `.proof/packets/` or `.proof/runs/` by hand. Proofs are hashed and can be signed;

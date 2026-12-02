@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+Clearer holds in local mode. What gets held, and how approving works, is unchanged.
+
+- In local mode a held change now names the one command that approves it (`pocp verify … --accept-…=$(git rev-parse HEAD)`,
+  one flag per reason), after "you approve with:", and in `--json` as `hold.command`. Before,
+  `hold.command` was empty in local mode. A new `hold.who` says who may approve: in local mode, only
+  the person, in their own terminal, never their agent.
+- `examples/agent-instructions.md` has a local-mode section: the agent explains a hold up front,
+  in POCP's words, with the one command, and never runs it or offers to "handle the sign-off".
+- `pocp doctor`: in local mode, no longer asks to move other files out of an adoption pull request
+  that doesn't exist; flags a `.gitignore` that hides `.proof/rules.json` or `.proof/config.json`,
+  with the allow-list that fixes it.
+- README: where checks run and how hard they check are separate choices.
+
 ## 1.5.3 (2026-12-01)
 
 Security fixes: upgrade, and re-pin the workflows (`npx pocp upgrade`).
