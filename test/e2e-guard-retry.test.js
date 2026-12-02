@@ -109,7 +109,7 @@ test('deleting the only test that hangs on a mutant is never a pass: inconclusiv
   assert.equal(res.detection.lost.length, 0, 'no measured loss');
   assert.equal(res.verdict, 'inconclusive', res.summary);
   assert.equal(res.passed, false);
-  assert.match(res.summary, /the old tests didn't finish on 1 of the 3 sampled mutants, even on a retry with up to 3× the time limit and again with nothing else running \(e\.g\. src\/math\.js:6 `return n > 0;` → `return n <= 0;`: "node test\/loop\.check\.mjs" timed out\): they may hang on it \(a real infinite loop\) or the machine may be overloaded/);
+  assert.match(res.summary, /the old tests didn't finish on 1 of the 3 sampled mutants, even on a retry with a longer time limit and again with nothing else running \(e\.g\. src\/math\.js:6 `return n > 0;` → `return n <= 0;`: "node test\/loop\.check\.mjs" timed out\): they may hang on it \(a real infinite loop\) or the machine may be overloaded/);
   assert.match(res.summary, /a person must decide/);
 });
 

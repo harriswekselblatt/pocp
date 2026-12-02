@@ -864,7 +864,7 @@ async function guardOnce({
       const c = o.not_measured.checks[0];
       return `${o.file}:${o.line} \`${o.before}\` → \`${o.after}\`: "${checks.find((x) => x.id === c.check)?.run || c.check}" ${c.reason}`;
     };
-    const tried = (o) => `a retry with up to ${RETRY_FACTOR}× the time limit${o.settled?.length ? ' and again with nothing else running' : ''}`;
+    const tried = (o) => `a retry with a longer time limit${o.settled?.length ? ' and again with nothing else running' : ''}`;
     // The verdict, when some mutant couldn't be measured (its run didn't finish, neither did
     // the retry with up to RETRY_FACTOR times the limit, nor settling it alone):
     // - A pass must rest on evidence for every sampled mutant: each one the old tests catch,
