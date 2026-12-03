@@ -66,6 +66,13 @@ export const CONFIRM_MAX = 3;
 export const SETTLE_MAX = 3;
 
 /**
+ * The verdict of the commit phase (`phase: 'commit'`) when the old tests pass on the new code:
+ * the planted-bug half hasn't run yet. Not a pass, and not a finding: the deep check, run after
+ * the commit, decides. Nothing reads it as passed.
+ */
+export const DEEP_PENDING = 'deep-pending';
+
+/**
  * The test guard's mechanical check (SPEC §6.2). A change modified or deleted existing tests
  * or test setup; did it weaken anything? Two parts, both run by POCP, no sign-off involved:
  *
@@ -241,7 +248,10 @@ async function guardOnce({
   known,
   onPass,
   share,
+  phase = 'full',
 }, redirect) {
+  // The commit phase: both baselines (and the base's, when the old tests fail), no planted bug.
+  const commitPhase = phase === 'commit' && mutants !== 0;
   const started = Date.now();
   // Where the guard's time goes (profiling only: nothing reads it to decide). `wall_ms` is
   // elapsed time for a phase, waits for a job slot included; `run_ms` sums the checks' own run
@@ -524,7 +534,7 @@ async function guardOnce({
     // is discarded, so the result is what it was when they ran afterwards.
     let plan = null;
     let planError = null;
-    if (result.new_tests.result === 'pass' && mutants !== 0) {
+    if (result.new_tests.result === 'pass' && mutants !== 0 && !commitPhase) {
       const planStarted = Date.now();
       try {
         plan = mutationPlan({ root, base, rev, dir: newTpl.dir, changes, sourceGlobs, exclude, guardGlobs, mutants, seed });
@@ -747,6 +757,13 @@ async function guardOnce({
       return finish('passed', `${oldPass}, and the change only adds lines to existing tests, none of which matches the risky patterns (skips, exits, early returns, patched assertions, mocks, exit-code resets, test hooks, globals, empty catch); guard.mutants is 0: no planted bugs`);
     }
 
+    if (commitPhase) {
+      // Everything the old tests can show on their own is shown above. Whether the new tests
+      // still catch what the old ones caught takes planted bugs: that is the deep check's.
+      result.detection.result = 'pending';
+      result.pending = true;
+      return finish(DEEP_PENDING, 'the old tests pass on the new code; the deep check (planted bugs) has not run yet, so whether the new tests still catch what the old ones caught is not known');
+    }
     // Part 2: the same seeded sample was planted on both sides (above).
     if (planError) throw planError;
     Object.assign(result.detection, { sites: plan.sites, focus_sites: plan.focusSites, files: plan.files.length });
