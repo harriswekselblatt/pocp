@@ -205,3 +205,34 @@ test("doctor: pocp.yml's prediction and the reporter must use the status action 
   const none = pocp(dir, ['doctor', '--offline', '--json']);
   assert.equal(check(none, 'reporter')[0].status, 'problem');
 });
+
+test('local mode: no adoption pull request, so other files on main are not a problem', () => {
+  const dir = tmpRepo();
+  write(dir, 'src/a.js', 'export const a = 1;\n');
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-q', '-m', 'before POCP');
+  git(dir, 'branch', 'base');
+  pocp(dir, ['init', '--local', '--hooks']);
+  write(dir, 'package.json', '{"name":"x"}\n');
+  git(dir, 'add', '-A');
+  git(dir, '-c', 'core.hooksPath=/dev/null', 'commit', '-q', '-m', 'adopt with the dependency');
+  const c = check(pocp(dir, ['doctor', '--offline', '--base', 'base', '--json']), 'adoption-scope')[0];
+  assert.equal(c.status, 'skipped');
+  assert.match(c.what, /local mode/);
+});
+
+test('an ignored .proof/ folder is flagged with the .gitignore fix', () => {
+  const dir = tmpRepo();
+  write(dir, '.gitignore', '.proof/\n');
+  write(dir, 'src/a.js', 'export const a = 1;\n');
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-q', '-m', 'start');
+  pocp(dir, ['init', '--local']);
+  const c = check(pocp(dir, ['doctor', '--offline', '--json']), 'proof-ignored')[0];
+  assert.equal(c.status, 'problem');
+  assert.match(c.what, /\.proof\/rules\.json/);
+  assert.match(c.fix, /!\.proof\/rules\.json/);
+  // With the allow-list, nothing is flagged.
+  write(dir, '.gitignore', '.proof/*\n!.proof/rules.json\n!.proof/config.json\n!.proof/packets/\n');
+  assert.equal(check(pocp(dir, ['doctor', '--offline', '--json']), 'proof-ignored').length, 0);
+});

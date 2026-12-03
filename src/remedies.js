@@ -188,11 +188,11 @@ export function pendingApprovals(r) {
 
 /**
  * The hold explanation (hold.js) for what a passing gate leaves for a person, or null: the same
- * sentences as pendingApprovals' `why`, and the one command (none in local mode).
+ * sentences as pendingApprovals' `why`, and the one command (in local mode, the verify run you give).
  */
 export function pendingHold(r) {
   const needs = (r.warnings || []).flatMap((w) => (w.code === 'awaiting_test_approval' ? [{ label: APPROVE_TESTS_LABEL, verdict: w.verdict }] : w.code === 'awaiting_policy_approval' ? [{ label: APPROVE_POLICY_LABEL }] : []));
-  return holdExplanation(needs, { local: Boolean(r.local_mode) });
+  return holdExplanation(needs, { local: Boolean(r.local_mode), ...(r.local_base ? { localBase: r.local_base } : {}) });
 }
 
 /**

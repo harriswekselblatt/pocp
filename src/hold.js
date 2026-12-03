@@ -80,15 +80,38 @@ export function holdReason(label, { verdict = null } = {}) {
   return REASON[label] || null;
 }
 
+// Local mode: no labels. Each label's approval is a flag on verify, bound to the head it runs on.
+const LOCAL_ACCEPT = Object.freeze({
+  'pocp-approve-tests': 'accept-test-change',
+  'pocp-approve-policy': 'accept-policy-change',
+  'pocp-approve-inconclusive': 'accept-inconclusive',
+});
+/** Who approves, in words an agent can repeat as they are. */
+export const LOCAL_WHO_TEXT = 'Only you can approve this: run the command yourself, in your own terminal, after reading why. An agent must not run it for you.';
+export const CI_WHO_TEXT = 'Only a maintainer can approve this, never the author of the change or their agent.';
+// A base name POCP itself chose (verifyBase): letters, digits and / . _ - only, so it is safe to
+// paste into a shell. Anything else falls back to main.
+const SAFE_REF = /^[A-Za-z0-9][A-Za-z0-9/._-]*$/;
+/** The one verify run that approves `labels` in local mode, or null if none of them has a flag. */
+export function localApproveCommand(labels, base = 'main') {
+  const flags = labels.map((l) => LOCAL_ACCEPT[l]).filter(Boolean);
+  if (!flags.length) return null;
+  const b = SAFE_REF.test(String(base)) ? base : 'main';
+  return `pocp verify --require-coverage --rerun ${b}..HEAD ${flags.map((f) => `--${f}=$(git rev-parse HEAD)`).join(' ')}`;
+}
+
 /**
  * The hold explanation: every label a change waits for, one sentence each, what the label
  * means, and the one command that adds them all. `needs`: label names, or
  * [{ label, verdicts?, files? }] (decision.js). Unknown labels are dropped. `local`: local mode
- * has no labels, so no command. Returns null when nothing is held, else
- * { labels, items: [{ label, reason, means, files, verdict? }], command, line, text }
+ * has no labels; the command is the verify run that approves them (`localBase`..HEAD, one
+ * --accept-* flag per label, bound to the head it runs on), for the person to run themselves.
+ * Returns null when nothing is held, else
+ * { labels, items: [{ label, reason, means, files, verdict? }], command, who, line, text }
+ *   who: who may approve, said so an agent repeats it instead of offering to "handle" it.
  *   line: every reason on one line; text: the full explanation, several lines.
  */
-export function holdExplanation(needs = [], { number = null, repository = null, local = false } = {}) {
+export function holdExplanation(needs = [], { number = null, repository = null, local = false, localBase = 'main' } = {}) {
   const byLabel = new Map();
   for (const n of needs || []) {
     const label = typeof n === 'string' ? n : n?.label;
@@ -105,13 +128,17 @@ export function holdExplanation(needs = [], { number = null, repository = null, 
     const verdict = label === 'pocp-approve-tests' ? gravestVerdict(it.verdicts) : null;
     return { label, reason: holdReason(label, { verdict }), means: LABEL_MEANS[label] || null, files: it.files, ...(verdict ? { verdict } : {}) };
   });
-  const command = local ? null : addLabelsCommand(labels, { number, repository });
+  const command = local ? localApproveCommand(labels, localBase) : addLabelsCommand(labels, { number, repository });
+  const who = local ? LOCAL_WHO_TEXT : CI_WHO_TEXT;
+  const doing = local ? 'Running it' : 'Adding it';
   const line = items.map((it) => it.reason).join(' ');
   const text = [
-    ...items.flatMap((it) => [`${it.label}: ${it.reason}`, ...(it.means ? [`  Adding it means: "${it.means}". It does not mean "I reviewed the code".`] : [])]),
+    ...items.flatMap((it) => [`${it.label}: ${it.reason}`, ...(it.means ? [`  ${doing} means: "${it.means}". It does not mean "I reviewed the code".`] : [])]),
     ...(command ? [`Approve with: ${command}`] : []),
+    // GitHub mode's text is unchanged (the comment and status carry it); local mode says who.
+    ...(local ? [who] : []),
   ].join('\n');
-  return { labels, items, command, line, text };
+  return { labels, items, command, who, line, text };
 }
 
 /**

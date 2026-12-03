@@ -6,6 +6,7 @@ import { POLICY_FILES, policyChange, policyLoosenings } from '../policy.js';
 import { evaluateTriggers, requirementsFor, ruleWarnings, validateRules } from '../rules.js';
 import { APPROVE_POLICY_LABEL, APPROVE_TESTS_LABEL, gateRemedies, laterApproval, pendingApprovals, pendingHold } from '../remedies.js';
 import { policyKeyWarnings } from '../schema.js';
+import { verifyBase } from '../ci-github.js';
 import { protectedChangeText } from './shared.js';
 import { validateConfig } from '../store.js';
 import { withFacts } from '../finding.js';
@@ -23,7 +24,10 @@ export function createGate({ refuseUnsafeIndex = () => {}, root, store, hostName
     const cfg = config();
     const result = { decision: 'pass', subject, files, required_files: [], reasons: [], uncovered: [], unpacketed: [], packets: [], problems: [], warnings: [] };
     // Local mode: no CI will ask anyone, so the approvals below are yours, before a merge.
-    if (cfg.ci?.mode === 'local') result.local_mode = true;
+    if (cfg.ci?.mode === 'local') {
+      result.local_mode = true;
+      try { result.local_base = verifyBase(root, cfg.ci?.branch || undefined); } catch { /* the hold falls back to main */ }
+    }
 
     const rawRules = store.readRawRules();
     const rulesProblems = validateRules(rawRules || {});
