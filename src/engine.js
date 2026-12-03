@@ -12,6 +12,7 @@ import { createProve } from './engine/prove.js';
 import { createVerify } from './engine/verify.js';
 import { createGate } from './engine/gate.js';
 import { createLand } from './engine/land.js';
+import { createDeep } from './engine/deep.js';
 import { EXCEPTIONS_FILE, POLICY_FILES } from './policy.js';
 import { handoffDisabled, handoffPolicy } from './handoff.js';
 import { deferAllowed } from './store.js';
@@ -88,6 +89,8 @@ export function createPocp(opts = {}) {
     return withVerifyLogs(fn);
   });
 
+  const { deepInfo, deepCheck } = createDeep({ root, VERSION, policyInForce, verify: (rev, o) => asVerify(rev, () => verify(rev, o)) });
+
   return {
     root,
     store,
@@ -117,6 +120,9 @@ export function createPocp(opts = {}) {
     verify: (rev, o) => asVerify(rev ?? 'HEAD', () => verify(rev, o)),
     verifyRange: (range, o) => asVerify(range, () => verifyRange(range, o)),
     refuseUnsafeHead,
+    /** The deep check on a commit already made (engine/deep.js). */
+    deepInfo,
+    deepCheck,
     /** A log file in verify's private folder; keepLogs() leaves that folder behind and returns it (null: none). */
     verifyLogFile: (name) => withVerifyLogs(() => logPath(name)),
     keepLogs,

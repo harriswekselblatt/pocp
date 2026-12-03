@@ -1,0 +1,92 @@
+{
+  "pocp": 1,
+  "id": "p-2ab02e70",
+  "intent": "Deep check on a commit already made, with results and approvals saved by content",
+  "touches": [
+    "src/deep-store.js",
+    "src/engine.js",
+    "src/engine/deep.js",
+    "test/deep-check.test.js"
+  ],
+  "obligations": [
+    {
+      "id": "o1",
+      "kind": "test",
+      "run": "node --test test/*.test.js",
+      "changed_test_command": [
+        "node",
+        "--test",
+        "{tests}"
+      ],
+      "source": "rule:test-suite"
+    },
+    {
+      "id": "o2",
+      "kind": "guard",
+      "files": [
+        "test/deep-check.test.js"
+      ],
+      "mutants": 0,
+      "seed": 1,
+      "text": "Existing tests or test setup changed (test/deep-check.test.js): the old tests still pass on the new code, and a person reviews the change (fast mode: without planted bugs POCP can't show the tests still catch what they caught)",
+      "source": "guard:tests"
+    }
+  ],
+  "state": "open",
+  "policy": "sha256:88811b303f226aae03f38fa54abda0992c94aee03b1cdfad7c209c6f698c29c3",
+  "policy_repo": "sha256:88811b303f226aae03f38fa54abda0992c94aee03b1cdfad7c209c6f698c29c3",
+  "opened_at": "2026-12-03T04:44:02.879Z",
+  "opened_by": "Harris Wekselblatt",
+  "proofs": [],
+  "attestations": [],
+  "history": [
+    {
+      "at": "2026-12-03T04:44:02.879Z",
+      "event": "opened",
+      "by": "Harris Wekselblatt"
+    },
+    {
+      "at": "2026-12-03T04:44:02.879Z",
+      "event": "requirements_synced",
+      "added": [
+        "o1",
+        "o2"
+      ],
+      "policy": "sha256:88811b303f226aae03f38fa54abda0992c94aee03b1cdfad7c209c6f698c29c3"
+    },
+    {
+      "at": "2026-12-03T04:44:03.088Z",
+      "event": "handed_to_ci",
+      "obligation": "o1",
+      "by": "Harris Wekselblatt",
+      "subject": "sha256:ff6c6b4a4d88faa0b4d15b75c48cedee0e1cf11c853da2d2c8fb64fc43ee1a8f"
+    },
+    {
+      "at": "2026-12-03T04:44:03.095Z",
+      "event": "handed_to_ci",
+      "obligation": "o2",
+      "by": "Harris Wekselblatt",
+      "subject": "sha256:ff6c6b4a4d88faa0b4d15b75c48cedee0e1cf11c853da2d2c8fb64fc43ee1a8f"
+    }
+  ],
+  "deferrals": [
+    {
+      "obligation": "o1",
+      "obligation_digest": "sha256:547149be10cab1d2faf6e5ca23fbf6d5a1fca312cbda302db9aa84f8c5645030",
+      "subject": "sha256:ff6c6b4a4d88faa0b4d15b75c48cedee0e1cf11c853da2d2c8fb64fc43ee1a8f",
+      "by": "Harris Wekselblatt",
+      "at": "2026-12-03T04:44:03.088Z",
+      "to": "ci-run",
+      "reason": "ci.defer_heavy: the rule marks this check \"defer\": \"ci\""
+    },
+    {
+      "obligation": "o2",
+      "obligation_digest": "sha256:76422bf2ba8cd45d55381c25e6c8a29bf67e49037d119bf4d1877d4faf4f694f",
+      "subject": "sha256:ff6c6b4a4d88faa0b4d15b75c48cedee0e1cf11c853da2d2c8fb64fc43ee1a8f",
+      "by": "Harris Wekselblatt",
+      "at": "2026-12-03T04:44:03.095Z",
+      "to": "ci-run",
+      "reason": "ci.defer_heavy: the test guard (block mode) runs in CI"
+    }
+  ]
+}
