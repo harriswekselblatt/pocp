@@ -13,7 +13,7 @@ import { deepState, deepStates } from './deep-queue.js';
 import { dequeue, writeApproval, writeResult } from './deep-store.js';
 import { LABEL_MEANS } from './explain.js';
 import { holdReason, LOCAL_WHO_TEXT, terminalSafe } from './hold.js';
-import { APPROVE_TESTS_LABEL } from './remedies.js';
+import { APPROVE_POLICY_LABEL, APPROVE_TESTS_LABEL } from './remedies.js';
 
 /** The word a person types. */
 export const APPROVE_WORD = 'approve';
@@ -51,6 +51,7 @@ export function didYouMean(items, text) {
 /** What changed in each file of a test change, in plain words. */
 export function changeLines(root, it) {
   const parent = g.parentOf(root, it.commit);
+  if (!parent) return it.files.map((f) => `${terminalSafe(f, 200)}: arrives with this commit, which has no parent`);
   const out = g.git(root, ['diff', '--numstat', '--no-renames', parent, it.commit, '--', ...it.files], { allowFail: true }) || '';
   const byFile = new Map(out.split('\n').filter(Boolean).map((l) => {
     const [added, removed, ...file] = l.split('\t');
@@ -70,7 +71,16 @@ export function changeLines(root, it) {
 
 /** What a person reads before the question. */
 export function describeHeld(root, it) {
-  const why = it.result.verdict === 'merge-edit' ? null : holdReason(APPROVE_TESTS_LABEL, { verdict: it.result.verdict });
+  if (it.policy) {
+    return [
+      `Change to POCP's settings held by POCP (id ${idOf(it)})`,
+      `  commit: ${short(it.commit)} "${terminalSafe(it.subject, 72)}"`,
+      `  what POCP found: ${terminalSafe(it.result.summary, 800)}`,
+      `  to read it yourself: git show ${short(it.commit)} -- ${it.files.slice(0, 4).join(' ')}`,
+      `Approving means: "${LABEL_MEANS[APPROVE_POLICY_LABEL]}". It does not mean "I reviewed the code".`,
+    ];
+  }
+  const why = ['merge-edit', 'unrelated-history'].includes(it.result.verdict) ? null : holdReason(APPROVE_TESTS_LABEL, { verdict: it.result.verdict });
   return [
     `Test change held by POCP (id ${idOf(it)})`,
     `  commit: ${short(it.commit)} "${terminalSafe(it.subject, 72)}"`,
@@ -161,13 +171,13 @@ export async function approveLocal(engine, { id = null, tty = false, env = proce
     say(`Not approved: pocp approve needs a person at a terminal. ${LOCAL_WHO_TEXT}`);
     return { ok: false, code: 'no-terminal' };
   }
-  const answer = String(await ask(`Type "${APPROVE_WORD}" to accept this test change, or anything else to leave it held: `) ?? '').trim().toLowerCase();
+  const answer = String(await ask(`Type "${APPROVE_WORD}" to accept this ${target.policy ? 'change to the settings' : 'test change'}, or anything else to leave it held: `) ?? '').trim().toLowerCase();
   if (answer !== APPROVE_WORD) {
     say('Left held. Nothing was saved.');
     return { ok: false, code: 'declined' };
   }
   const by = g.git(root, ['config', '--get', 'user.name'], { allowFail: true }) || os.userInfo().username;
   const approved = writeApproval(root, { pocp: 1, change_id: target.change_id, commit: target.commit, files: target.files, verdict: target.result.verdict, summary: target.result.summary, by, at: now() });
-  say(`Approved. pocp ship lists this approval every time it relies on it. Editing ${target.files.length > 1 ? 'these tests' : 'this test'} again will need a new one.`);
+  say(`Approved. pocp ship lists this approval every time it relies on it. ${target.policy ? 'Loosening the settings' : `Editing ${target.files.length > 1 ? 'these tests' : 'this test'}`} again will need a new one.`);
   return { ok: true, code: 'approved', approved };
 }

@@ -517,7 +517,17 @@ for itself without `pocp-approve-policy`.
 
 In deep mode a test change is committed after only "the old tests still pass on the new code";
 the planted-bug half runs after the commit, and `pocp ship` (and the pre-push hook) refuses until
-every such commit has a clean deep result or a person's approval (`pocp approve`). So a weakened
+every such commit has a clean deep result or a person's approval (`pocp approve`). It looks at
+every commit about to leave, however many there are. Each commit is judged by the settings of
+the commit before it, so the gate also holds a commit that loosens those settings, and a commit
+with no parent whose test files arrive beside history POCP already knows (nothing to compare
+them with), each for a person. On a first push of everything there is no earlier state to
+compare with, and a repository's own first commit is taken as it is. Whether the gate refuses
+at all (local mode) is read from the settings committed where the range starts, never from the
+file on disk; with nothing shipped yet, it refuses if the disk or any commit in the range says
+local mode. Leaving local mode is held like any other loosening, and the gate goes on refusing
+until that commit has shipped. Moving to local mode is not held here: CI's verify judges it
+(`policy_loosened`). So a weakened
 test can sit in local history until that gate, and the gate is no stronger than the rest of
 local mode: a saved deep result and a saved approval are plain files in the repository's git
 folder, and anything that can write there as the same user, an agent included, can forge one,

@@ -16,6 +16,16 @@ Commits don't wait, and approvals stick (deep mode, `guard.tests: "block"`).
   lists every saved result and approval it relied on, and never pushes. With CI it only reports:
   `verify --rerun` is unchanged, always runs the whole check and trusts no saved result. Run
   `pocp hooks install` once to add the pre-push hook to an existing setup.
+  The gate looks at every commit about to leave, however many. Two more things go to you there:
+  a commit that loosens POCP's own settings (the commits after it are judged by them), and a
+  commit with no parent that brings test files in beside history POCP already knows (an
+  unrelated branch, pushed as it is or merged in). `pocp approve` approves either.
+  Whether the gate refuses (local mode) or only reports (CI decides) comes from the settings
+  already committed where the commits being shipped start, never from the file on disk: an edit
+  that says "CI will check" can't switch the gate off for the commits it travels with. Leaving
+  local mode (`pocp ci on`) is itself a settings change the gate holds for you, and the gate
+  keeps refusing until that commit is shipped. When nothing was shipped yet, it refuses if the
+  settings on disk or at any commit being shipped say local mode.
 - **New in local mode: `pocp approve`.** It shows the held test change and what the check found,
   asks you to type one word, and saves an approval tied to the content of that test change. Later
   commits don't ask again; editing those tests again does. It needs a terminal and refuses under

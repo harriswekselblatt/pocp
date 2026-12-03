@@ -9,6 +9,8 @@ import { matchGlob } from '../glob.js';
 import { requirementCommands } from '../test-setup.js';
 import { heldResult } from './verify.js';
 import { changeId, contentGuardSeed } from '../change-id.js';
+import { POLICY_FILES } from '../policy.js';
+import { SWITCHED_FROM_LOCAL } from '../store.js';
 
 const blobAt = (root, rev, file) => g.git(root, ['rev-parse', '--verify', '--quiet', `${rev}:${file}`], { allowFail: true }) || '-';
 const parentsOf = (root, commit) => (g.git(root, ['rev-list', '--parents', '-n', '1', commit]) || '').split(/\s+/).filter(Boolean).slice(1);
@@ -16,7 +18,7 @@ const parentsOf = (root, commit) => (g.git(root, ['rev-list', '--parents', '-n',
 export { changeId };
 
 /** Deep checks for one engine, given the policy reader and the (isolated) single-commit verify. */
-export function createDeep({ root, VERSION, policyInForce, verify }) {
+export function createDeep({ root, VERSION, policyInForce, notEnrolled, verify }) {
   /**
    * What the deep check has to say about `rev`:
    * { commit, parent, applies, files, mode, mutants, key, change_id, seed, merge? }.
@@ -59,6 +61,58 @@ export function createDeep({ root, VERSION, policyInForce, verify }) {
   }
 
   /**
+   * The mode the settings committed at `rev` choose: 'local', 'github', or null when POCP's
+   * policy files aren't there. The push gate reads its mode from commits, never from disk.
+   */
+  function modeAt(rev) {
+    const commit = g.resolveRev(root, rev);
+    if (notEnrolled(commit)) return null;
+    return policyInForce(commit, null).cfgAt.ci?.mode === 'local' ? 'local' : 'github';
+  }
+
+  /**
+   * What `rev` itself loosens in POCP's policy, against the commit before it:
+   * { commit, loosened: [plain lines], files, change_id }. A later commit is judged by the
+   * policy this one leaves behind, so in local mode the push gate holds a loosening for a
+   * person (deep-queue.js policyState); with CI, verify's policy_loosened finding does.
+   * Leaving local mode counts here (and only here): it is what stops this gate refusing.
+   * A merge counts only what is looser than every branch merged. change_id names a person's
+   * approval: the policy files before and after, so the same edit is asked about once.
+   */
+  function policyChangeInfo(rev) {
+    const commit = g.resolveRev(root, rev);
+    const parents = parentsOf(root, commit);
+    if (!parents.length) return { commit, loosened: [], files: [], change_id: null };
+    const gone = notEnrolled(commit);
+    const mode = modeAt(commit);
+    const lists = parents.map((p) => [...(gone && !notEnrolled(p) ? ["POCP's policy files were removed"] : []), ...(mode !== 'local' && modeAt(p) === 'local' ? [SWITCHED_FROM_LOCAL] : []), ...policyInForce(commit, p).weakened]);
+    const loosened = [...new Set(lists[0])].filter((w) => lists.every((l) => l.includes(w)));
+    if (!loosened.length) return { commit, loosened, files: [], change_id: null };
+    const blobs = POLICY_FILES.map((f) => [f, ...parents.map((p) => blobAt(root, p, f)), blobAt(root, commit, f)]);
+    const files = blobs.filter(([, ...ids]) => new Set(ids).size > 1).map(([f]) => f);
+    return { commit, loosened, files, change_id: sha256Hex(JSON.stringify(['pocp-policy-change-v1', blobs])) };
+  }
+
+  /**
+   * A commit with no parent that arrives beside history POCP already knows (an unrelated
+   * branch, shipped as it is or merged in): its tests have nothing before them to compare
+   * with, so the ones the guard watches go to a person. `floors`: the commits the range starts
+   * from; their guard settings count too, so the newcomer can't narrow what is watched.
+   * { commit, parent: null, root: true, applies, files, change_id }.
+   */
+  function rootInfo(rev, floors = []) {
+    const commit = g.resolveRev(root, rev);
+    const cfgs = [commit, ...floors].map((r) => policyInForce(r, null).cfgAt);
+    const globs = cfgs.flatMap((c) => { const e = effectiveGuardGlobs(c); return [...e.test, ...e.runner]; });
+    const tree = (g.git(root, ['ls-tree', '-r', '--name-only', '-z', commit], { trim: false }) || '').split('\0').filter(Boolean);
+    const files = tree.filter((f) => globs.some((gl) => matchGlob(f, gl))).sort();
+    // The settings already in force decide whether tests are guarded at all; with none, they are.
+    const guarded = cfgs.length > 1 ? cfgs.slice(1).some((c) => (c.guard?.tests || 'block') === 'block') : true;
+    const id = files.length ? sha256Hex(JSON.stringify(['pocp-test-change-v1', 'root', files.map((f) => [f, blobAt(root, commit, f)])])) : null;
+    return { commit, parent: null, root: true, applies: files.length > 0 && guarded, files, key: null, change_id: id, mutants: guardBudget(cfgs[0]).mutants };
+  }
+
+  /**
    * Run the deep check on `rev`: the whole test guard, on the commit and its parent, by the
    * policy at the parent, with nothing taken from the packet's recorded results (verify's own
    * re-run). Returns the record to save (deep-store.js), or null when the commit needs none.
@@ -95,5 +149,5 @@ export function createDeep({ root, VERSION, policyInForce, verify }) {
     };
   }
 
-  return { deepInfo, deepCheck };
+  return { deepInfo, deepCheck, policyChangeInfo, rootInfo, modeAt };
 }

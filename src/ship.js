@@ -4,7 +4,8 @@
 // Whatever is still pending runs here, in the foreground, so nothing waits on the background
 // queue forever. It checks; it never pushes.
 //
-// Local mode (ci.mode "local") refuses. With CI, the pull request's verify --rerun is the gate
+// Local mode (ci.mode "local") refuses; which mode it is comes from the settings committed where
+// the range starts, never from the file on disk (deep-queue.js gateEnforcing). With CI, the pull request's verify --rerun is the gate
 // and a maintainer's label is the approval, which needs the push first: here it only says what
 // it knows, and never refuses.
 //
@@ -21,6 +22,7 @@ const fileList = (files) => (files.length > 3 ? `${files.slice(0, 3).join(', ')}
 const when = (iso) => (iso ? String(iso).replace('T', ' ').slice(0, 16) : 'unknown time');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const WAIT_POLL_MS = 1000;
+const MANY_COMMITS = 500;
 
 /** The ranges a pre-push hook is asked about: git's stdin lines, for the remote named `remote`. */
 export function prePushRanges(stdin, remote) {
@@ -38,28 +40,31 @@ export function prePushRanges(stdin, remote) {
 /**
  * Check what is about to ship. `ranges`: [{ head, since }] (the pre-push hook's), or none for
  * "everything on HEAD nothing shows was shipped". `run` false only reports.
- * Returns { ok, enforcing, items, relied, held, open, commits, since, capped, ran }:
+ * Returns { ok, enforcing, on_disk, items, relied, held, open, commits, since, capped, ran }:
  *   items: every test change in range with its state (deep-queue.js deepState);
  *   relied: the saved results and approvals a "ready" rests on;
  *   held: what a person must decide; open: what didn't finish or wasn't run.
  */
 export async function runShip(engine, { ranges = null, run = true, jobs, write = () => {}, mark = true } = {}) {
   const root = engine.root;
-  const enforcing = engine.config().ci?.mode === 'local';
   let commits = [];
   let since = [];
   let capped = false;
   if (ranges) {
     for (const r of ranges) {
-      const b = commitsBetween(root, (r.since || []).filter((s) => s.startsWith('--') || g.git(root, ['rev-parse', '--verify', '--quiet', `${s}^{commit}`], { allowFail: true })), r.head);
+      const b = commitsBetween(root, (r.since || []).filter((s) => s.startsWith('--') || g.git(root, ['rev-parse', '--verify', '--quiet', `${s}^{commit}`], { allowFail: true })), r.head, { max: Infinity });
       commits.push(...b.commits.filter((c) => !commits.includes(c)));
       since.push(...b.since.filter((s) => !since.includes(s)));
       capped ||= b.capped;
     }
-  } else ({ commits, since, capped } = unshippedCommits(engine));
+  } else ({ commits, since, capped } = unshippedCommits(engine, { max: Infinity }));
 
+  // Every commit is looked at, however many: say so when that takes a while.
+  if (commits.length > MANY_COMMITS) write(`pocp ship: looking at ${commits.length} commits (nothing says more of them were shipped before)\n`);
   const ran = [];
   let states = deepStates(engine, { commits, since });
+  // From the commits the range starts at, never the settings on disk (deep-queue.js gateEnforcing).
+  const { enforcing } = states;
   if (run && enforcing) {
     for (const first of states.items) {
       let it = first;
@@ -94,7 +99,8 @@ export async function runShip(engine, { ranges = null, run = true, jobs, write =
     const branch = g.git(root, ['symbolic-ref', '--quiet', '--short', 'HEAD'], { allowFail: true });
     if (branch) markShipped(root, branch, g.resolveRev(root, 'HEAD'));
   }
-  return { ok, enforcing, items, relied, held, open, commits: commits.length, since, capped, ran };
+  const onDisk = engine.config().ci?.mode === 'local' ? 'local' : 'github';
+  return { ok, enforcing, on_disk: onDisk, items, relied, held, open, commits: commits.length, since, capped, ran };
 }
 
 const what = (it) => `${short(it.commit)} "${terminalSafe(it.subject, 72)}" (${fileList(it.files)})`;
@@ -103,21 +109,25 @@ const what = (it) => `${short(it.commit)} "${terminalSafe(it.subject, 72)}" (${f
 export function formatShip(r) {
   const lines = [];
   const name = (s) => (/^[0-9a-f]{40,}$/.test(s) ? short(s) : s.replace(/^--remotes=/, 'the remote '));
-  const scope = `${r.commits} commit(s)${r.since.length ? ` since ${r.since.map(name).join(', ')}` : ''}${r.capped ? ' (the newest only: nothing says where the unshipped ones start)' : ''}`;
+  const scope = `${r.commits} commit(s)${r.since.length ? ` since ${r.since.map(name).join(', ')}` : ''}`;
   if (!r.enforcing) {
     lines.push(r.items.length ? `pocp ship: ${scope}; CI decides (its verify re-runs every check), so nothing is refused here` : `pocp ship: ${scope}; no test change is waiting`);
   } else if (r.ok) {
     lines.push(r.items.length ? `pocp ship: ready to push or merge: ${scope}, ${r.relied.length} test change(s) cleared` : `pocp ship: ready to push or merge: ${scope}, no test change among them`);
   } else {
-    const parts = [r.held.length ? `${r.held.length} test change(s) need your decision` : '', r.open.length ? `${r.open.length} check(s) didn't finish` : ''].filter(Boolean);
+    const settings = r.held.filter((it) => it.policy).length;
+    const tests = r.held.length - settings;
+    const parts = [tests ? `${tests} test change(s) need your decision` : '', settings ? `${settings} change(s) to POCP's settings need your decision` : '', r.open.length ? `${r.open.length} check(s) didn't finish` : ''].filter(Boolean);
     lines.push(`pocp ship: NOT ready: ${parts.join(', ')} (${scope})`);
   }
+  if (r.enforcing && r.on_disk === 'github') lines.push('  The settings on disk say CI checks this, but the commits already shipped say local mode, and those decide: this gate still refuses. Leaving local mode is a settings change you approve here (pocp approve).');
   for (const it of r.held) {
     lines.push(`  held: ${what(it)}`);
     lines.push(`    found: ${terminalSafe(it.result.summary, 600)}`);
     const why = holdReason(APPROVE_TESTS_LABEL, { verdict: it.result.verdict });
-    if (why && it.result.verdict !== 'merge-edit') lines.push(`    why: ${why}`);
-    lines.push(r.enforcing
+    if (why && !it.policy && !['merge-edit', 'unrelated-history'].includes(it.result.verdict)) lines.push(`    why: ${why}`);
+    if (it.policy) lines.push(r.enforcing ? `    the one action: read the change (git show ${short(it.commit)} -- .proof), then either take that commit out, or approve it yourself: pocp approve ${it.change_id.slice(0, 8)}` : '    CI will ask a maintainer to approve it');
+    else lines.push(r.enforcing
       ? `    the one action: read the test change (git show ${short(it.commit)}), then either fix the tests in a new commit, or approve it yourself: pocp approve ${it.change_id.slice(0, 8)}`
       : '    CI will ask a maintainer to approve it');
   }
@@ -127,7 +137,8 @@ export function formatShip(r) {
     else lines.push(`  ${it.state === 'running' ? 'running in the background' : it.state === 'queued' ? 'queued' : 'not checked yet'}: ${what(it)}${r.enforcing ? '' : ' (CI checks it)'}`);
   }
   for (const it of r.relied) {
-    if (it.state === 'clean') lines.push(`  relied on: ${it.check} passed, saved ${when(it.result.at)}: ${what(it)}`);
+    if (it.policy) lines.push(`  relied on: settings change approved by ${terminalSafe(it.approval.by || 'a person', 60)}, ${when(it.approval.at)}: ${what(it)}`);
+    else if (it.state === 'clean') lines.push(`  relied on: ${it.check} passed, saved ${when(it.result.at)}: ${what(it)}`);
     else lines.push(`  relied on: approved by ${terminalSafe(it.approval.by || 'a person', 60)}, ${when(it.approval.at)}${it.approval.verdict ? ` (the check had found: ${it.approval.verdict})` : ''}: ${what(it)}`);
   }
   if (r.relied.length) lines.push('  These are records on this machine; if one surprises you, look before you push.');

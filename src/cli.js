@@ -34,6 +34,7 @@ import { run as landCommand } from './commands/land.js';
 import { run as deepCommand } from './commands/deep.js';
 import { run as shipCommand } from './commands/ship.js';
 import { run as approveLocalCommand } from './commands/approve-local.js';
+import { deepStates } from './deep-queue.js';
 import { run as verifyCommand } from './commands/verify.js';
 import { run as blameCommand } from './commands/blame.js';
 import { run as missCommand } from './commands/miss.js';
@@ -243,6 +244,18 @@ function localModeHere() {
   }
 }
 
+/** The engine, when the push gate refuses here though the settings on disk don't say local mode; else null. */
+async function gateRefusesHere(flags) {
+  const root = git(process.cwd(), ['rev-parse', '--show-toplevel'], { allowFail: true });
+  if (!root || !fs.existsSync(path.join(root, '.proof', 'config.json'))) return null;
+  try {
+    const engine = await buildEngine(flags);
+    return deepStates(engine).enforcing ? engine : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function main(argv = process.argv.slice(2)) {
   let parsed;
   try {
@@ -297,8 +310,11 @@ export async function main(argv = process.argv.slice(2)) {
     // In a local-mode repository (no CI, no labels), `pocp approve [<id>]` approves a held test
     // change here (src/approve-local.js). A pull request (owner/repo#n) or --repo/--owner keeps
     // its GitHub meaning everywhere.
-    if (cmd === 'approve' && flags.approve === undefined && flags.repo === undefined && flags.owner === undefined && !/[#/]/.test(rest[0] || '') && localModeHere()) {
-      return await approveLocalCommand({ cmd, rest, flags, json, engine: await buildEngine(flags) });
+    if (cmd === 'approve' && flags.approve === undefined && flags.repo === undefined && flags.owner === undefined && !/[#/]/.test(rest[0] || '')) {
+      // Also when the settings on disk say CI but the push gate still refuses here: the commits
+      // already shipped say local mode, and leaving it is approved with this command.
+      const engine = localModeHere() ? await buildEngine(flags) : await gateRefusesHere(flags);
+      if (engine) return await approveLocalCommand({ cmd, rest, flags, json, engine });
     }
     if (cmd === 'approve') {
       const approveFlags = rest[0] && flags.approve === undefined ? { ...flags, approve: rest[0] } : flags;

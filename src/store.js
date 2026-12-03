@@ -476,6 +476,11 @@ export function validateConfig(config) {
 
 const GUARD_STRENGTH = { off: 0, warn: 1, attest: 2, block: 3 };
 
+/** The loosening line for a repository that moved to local mode. */
+export const SWITCHED_TO_LOCAL = 'ci.mode switched to "local" (no CI)';
+/** The loosening line for a local-mode repository that says CI checks it from now on (the push gate's, engine/deep.js). */
+export const SWITCHED_FROM_LOCAL = 'ci.mode switched from "local" to CI (pocp ship and the pre-push hook stop refusing after this commit)';
+
 /** Ways the head config is looser than the base config (what fails, what's guarded). */
 export function configWeakening(base, head) {
   if (!base) return [];
@@ -489,7 +494,7 @@ export function configWeakening(base, head) {
   if (Number.isInteger(base.guard?.mutants) && !(head.guard?.mutants >= base.guard.mutants)) out.push(`guard.mutants lowered from ${base.guard.mutants}`);
   if (Number.isInteger(base.guard?.seed) && head.guard?.seed !== base.guard.seed) out.push(`guard.seed changed from ${base.guard.seed}`);
   // Local mode turns off what doctor checks of CI and makes you the approver: a change can't choose it for itself.
-  if ((base.ci?.mode ?? 'github') !== 'local' && head.ci?.mode === 'local') out.push('ci.mode switched to "local" (no CI)');
+  if ((base.ci?.mode ?? 'github') !== 'local' && head.ci?.mode === 'local') out.push(SWITCHED_TO_LOCAL);
   // Checks marked defer stop running at commit and run only in CI: a change can't choose that for itself.
   if (base.ci?.defer_heavy !== true && head.ci?.defer_heavy === true) out.push('ci.defer_heavy turned on (checks marked "defer": "ci" run in CI, not at commit)');
   for (const gl of base.ci?.files || []) if (!(head.ci?.files || []).includes(gl)) out.push(`ci.files no longer protects "${gl}"`);

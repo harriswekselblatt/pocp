@@ -89,7 +89,7 @@ export function createPocp(opts = {}) {
     return withVerifyLogs(fn);
   });
 
-  const { deepInfo, deepCheck } = createDeep({ root, VERSION, policyInForce, verify: (rev, o) => asVerify(rev, () => verify(rev, o)) });
+  const { deepInfo, deepCheck, policyChangeInfo, rootInfo, modeAt } = createDeep({ root, VERSION, policyInForce, notEnrolled, verify: (rev, o) => asVerify(rev, () => verify(rev, o)) });
 
   return {
     root,
@@ -123,6 +123,9 @@ export function createPocp(opts = {}) {
     /** The deep check on a commit already made (engine/deep.js). */
     deepInfo,
     deepCheck,
+    policyChangeInfo,
+    rootInfo,
+    modeAt,
     /** A log file in verify's private folder; keepLogs() leaves that folder behind and returns it (null: none). */
     verifyLogFile: (name) => withVerifyLogs(() => logPath(name)),
     keepLogs,
