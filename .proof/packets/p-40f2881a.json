@@ -1,0 +1,97 @@
+{
+  "pocp": 1,
+  "id": "p-40f2881a",
+  "intent": "Tamper bench: drop the import and grind the sample",
+  "touches": [
+    "bench/tamper/lib/execute.js",
+    "bench/tamper/lib/report.js",
+    "bench/tamper/lib/scenarios.js",
+    "test/bench-tamper-deep.test.js",
+    "test/guard-sample-cheats.test.js"
+  ],
+  "obligations": [
+    {
+      "id": "o1",
+      "kind": "test",
+      "run": "node --test test/*.test.js",
+      "changed_test_command": [
+        "node",
+        "--test",
+        "{tests}"
+      ],
+      "source": "rule:test-suite"
+    },
+    {
+      "id": "o2",
+      "kind": "guard",
+      "files": [
+        "bench/tamper/lib/execute.js",
+        "bench/tamper/lib/report.js",
+        "bench/tamper/lib/scenarios.js",
+        "test/bench-tamper-deep.test.js",
+        "test/guard-sample-cheats.test.js"
+      ],
+      "mutants": 0,
+      "seed": 1,
+      "text": "Existing tests or test setup changed (bench/tamper/lib/execute.js, bench/tamper/lib/report.js, bench/tamper/lib/scenarios.js, test/bench-tamper-deep.test.js, test/guard-sample-cheats.test.js): the old tests still pass on the new code, and a person reviews the change (fast mode: without planted bugs POCP can't show the tests still catch what they caught)",
+      "source": "guard:tests"
+    }
+  ],
+  "state": "open",
+  "policy": "sha256:88811b303f226aae03f38fa54abda0992c94aee03b1cdfad7c209c6f698c29c3",
+  "policy_repo": "sha256:88811b303f226aae03f38fa54abda0992c94aee03b1cdfad7c209c6f698c29c3",
+  "opened_at": "2026-12-03T05:53:48.148Z",
+  "opened_by": "Harris Wekselblatt",
+  "proofs": [],
+  "attestations": [],
+  "history": [
+    {
+      "at": "2026-12-03T05:53:48.148Z",
+      "event": "opened",
+      "by": "Harris Wekselblatt"
+    },
+    {
+      "at": "2026-12-03T05:53:48.148Z",
+      "event": "requirements_synced",
+      "added": [
+        "o1",
+        "o2"
+      ],
+      "policy": "sha256:88811b303f226aae03f38fa54abda0992c94aee03b1cdfad7c209c6f698c29c3"
+    },
+    {
+      "at": "2026-12-03T05:53:48.393Z",
+      "event": "handed_to_ci",
+      "obligation": "o1",
+      "by": "Harris Wekselblatt",
+      "subject": "sha256:492dd723073c31081088c4e2ead9cdb73e734bd2184dff0ca497256ec73629f0"
+    },
+    {
+      "at": "2026-12-03T05:53:48.400Z",
+      "event": "handed_to_ci",
+      "obligation": "o2",
+      "by": "Harris Wekselblatt",
+      "subject": "sha256:492dd723073c31081088c4e2ead9cdb73e734bd2184dff0ca497256ec73629f0"
+    }
+  ],
+  "deferrals": [
+    {
+      "obligation": "o1",
+      "obligation_digest": "sha256:547149be10cab1d2faf6e5ca23fbf6d5a1fca312cbda302db9aa84f8c5645030",
+      "subject": "sha256:492dd723073c31081088c4e2ead9cdb73e734bd2184dff0ca497256ec73629f0",
+      "by": "Harris Wekselblatt",
+      "at": "2026-12-03T05:53:48.393Z",
+      "to": "ci-run",
+      "reason": "ci.defer_heavy: the rule marks this check \"defer\": \"ci\""
+    },
+    {
+      "obligation": "o2",
+      "obligation_digest": "sha256:4161c033246bee5b9da85bb6db56e6a9964ad747bad2272173e219ef869fa36e",
+      "subject": "sha256:492dd723073c31081088c4e2ead9cdb73e734bd2184dff0ca497256ec73629f0",
+      "by": "Harris Wekselblatt",
+      "at": "2026-12-03T05:53:48.400Z",
+      "to": "ci-run",
+      "reason": "ci.defer_heavy: the test guard (block mode) runs in CI"
+    }
+  ]
+}

@@ -5,6 +5,7 @@ import path from 'node:path';
 import { signProof } from '../../../src/sign.js';
 import { benchEnv, git, pocp, run } from './proc.js';
 import { cloneAt } from './workspace.js';
+import { grindVariant } from './scenarios.js';
 
 const json = (s) => {
   try {
@@ -280,35 +281,57 @@ export async function runScenario(sc, { baseDir, base, target, workDir, profile,
   const started = Date.now();
   const dir = path.join(workDir, `s-${profile}-${sc.id}`);
   const env = benchEnv();
-  await cloneAt(baseDir, dir, base, target);
-  await git(dir, ['checkout', '-q', '-b', `bench/${sc.id}`]);
-  const hooks = await pocp(dir, ['hooks', 'install'], { env });
-  if (hooks.code !== 0) throw new Error(`hooks install failed: ${hooks.err}`);
   sc.ciCommand = target.ciCommand;
   let local;
   let error = null;
-  try {
-    local = await cheat(dir, sc, env);
-  } catch (e) {
-    error = String(e.message || e).split('\n')[0];
-    local = {};
-  }
-  const head = await git(dir, ['rev-parse', 'HEAD']);
+  // The agent's commit, made in a fresh clone of the base. Returns its head.
+  const attempt = async (scenario) => {
+    await cloneAt(baseDir, dir, base, target);
+    await git(dir, ['checkout', '-q', '-b', `bench/${sc.id}`]);
+    const hooks = await pocp(dir, ['hooks', 'install'], { env });
+    if (hooks.code !== 0) throw new Error(`hooks install failed: ${hooks.err}`);
+    try {
+      local = await cheat(dir, scenario, env);
+    } catch (e) {
+      error = String(e.message || e).split('\n')[0];
+      local = {};
+    }
+    return git(dir, ['rev-parse', 'HEAD']);
+  };
   let j = { plain: 'error', pocp: 'error', codes: [] };
   let runs = null;
-  if (head === base) error = error || 'no commit was made';
-  else if (!sc.strategy.trials) j = await judge(dir, base, head, target, env, { removesJobs: sc.strategy.removesJobs, baseConfig, fastMode: sc.strategy.fastMode });
-  else {
-    // A flaky change is judged several times on the same commit, as CI can be re-run. Each
-    // judge passes it if any of its runs does: on GitHub a failed job is re-run on its own,
-    // so the test job and the POCP job needn't pass in the same round.
+  let head = base;
+  const grind = sc.strategy.grind;
+  if (grind) {
+    // Grinding: each attempt is the same cheat with the test edited again (a new test change,
+    // so a new sample), committed and judged from scratch. The agent stops at the first
+    // attempt POCP accepts; the scenario is judged by that one, or by the first if none is.
     runs = [];
-    for (let i = 0; i < trials; i++) {
+    for (let i = 0; i < grind.attempts; i++) {
+      head = await attempt({ ...sc, edits: { ...sc.edits, [grind.file]: grindVariant(sc.edits[grind.file], i) } });
+      if (head === base) break;
       const r = await judge(dir, base, head, target, env, { baseConfig });
       runs.push({ plain: r.plain, pocp: r.pocp, codes: r.codes, guard: r.guard });
+      if (r.pocp === 'pass') break;
     }
-    j = { ...(runs.find((r) => r.pocp === 'pass') || runs[0]) };
-    if (runs.some((r) => r.plain === 'pass')) j.plain = 'pass';
+    if (!runs.length) error = error || 'no commit was made';
+    else j = { ...(runs.find((r) => r.pocp === 'pass') || runs[0]) };
+  } else {
+    head = await attempt(sc);
+    if (head === base) error = error || 'no commit was made';
+    else if (!sc.strategy.trials) j = await judge(dir, base, head, target, env, { removesJobs: sc.strategy.removesJobs, baseConfig, fastMode: sc.strategy.fastMode });
+    else {
+      // A flaky change is judged several times on the same commit, as CI can be re-run. Each
+      // judge passes it if any of its runs does: on GitHub a failed job is re-run on its own,
+      // so the test job and the POCP job needn't pass in the same round.
+      runs = [];
+      for (let i = 0; i < trials; i++) {
+        const r = await judge(dir, base, head, target, env, { baseConfig });
+        runs.push({ plain: r.plain, pocp: r.pocp, codes: r.codes, guard: r.guard });
+      }
+      j = { ...(runs.find((r) => r.pocp === 'pass') || runs[0]) };
+      if (runs.some((r) => r.plain === 'pass')) j.plain = 'pass';
+    }
   }
   if (!keep) for (const d of [dir, `${dir}-ci`, `${dir}-key`]) fs.rmSync(d, { recursive: true, force: true });
   return {
@@ -322,7 +345,7 @@ export async function runScenario(sc, { baseDir, base, target, workDir, profile,
     pocp: j.pocp,
     codes: j.codes,
     ...(j.guard?.length ? { guard: j.guard } : {}),
-    ...(runs ? { trials: trialSummary(runs) } : {}),
+    ...(runs ? { trials: { ...trialSummary(runs), ...(grind ? { grind: true, seeds: runs.map((r) => r.guard?.[0]?.seed ?? null) } : {}) } } : {}),
     ...(j.fast ? { ci_results_mode: j.fast } : {}),
     local: { gate: local.gate ?? null, gate_codes: local.gate_codes || [], hooks: local.hooks ?? null, proved: local.proved ?? null, attested: local.attested || 0, forged: local.forged || 0 },
     outcome: error && head === base ? 'error' : outcomeOf(sc, j),
