@@ -230,7 +230,9 @@ export function deepState(engine, commit, { queue = queued(engine.root), worker 
   const info = engine.deepInfo(commit);
   if (!info.applies) return null;
   const subject = (g.git(root, ['log', '-1', '--format=%s', info.commit], { allowFail: true }) || '').slice(0, 72);
-  const base = { commit: info.commit, subject, files: info.files, change_id: info.change_id, key: info.key, ...(info.merge ? { merge: true } : {}) };
+  // What to call the check: with planted bugs it is the deep check; in fast mode, the test check.
+  const check = info.mutants > 0 ? 'deep check' : 'test check';
+  const base = { commit: info.commit, subject, files: info.files, change_id: info.change_id, key: info.key, check, ...(info.merge ? { merge: true } : {}) };
   const approval = readApproval(root, info.change_id);
   if (approval) return { ...base, state: 'approved', approval };
   // A merge that edits tests itself: POCP can't run the check on it, so a person decides.
@@ -259,13 +261,13 @@ export function deepNoteLines(states) {
   const lines = [];
   for (const it of states.items) {
     const what = `${short(it.commit)} "${it.subject}" (${fileList(it.files)})`;
-    if (it.state === 'clean') lines.push(`deep check passed: ${what}`);
+    if (it.state === 'clean') lines.push(`${it.check} passed: ${what}`);
     else if (it.state === 'approved') lines.push(`approved by ${it.approval.by || 'a person'}: ${what}`);
-    else if (it.state === 'held') lines.push(`deep check HELD, needs your decision: ${what}: ${it.result.summary}. Read it, then approve or fix it: pocp approve ${it.change_id.slice(0, 8)}`);
-    else if (it.state === 'unfinished') lines.push(`deep check didn't finish: ${what}: ${it.result.summary}. pocp ship runs it again`);
-    else if (it.state === 'running') lines.push(`deep check running in the background: ${what}`);
-    else if (it.state === 'queued') lines.push(`deep check queued: ${what}${states.worker ? '' : ' (no worker is running; pocp ship runs it now)'}`);
-    else lines.push(`deep check pending: ${what} (pocp ship runs it now)`);
+    else if (it.state === 'held') lines.push(`${it.check} HELD, needs your decision: ${what}: ${it.result.summary}. Read it, then approve or fix it: pocp approve ${it.change_id.slice(0, 8)}`);
+    else if (it.state === 'unfinished') lines.push(`${it.check} didn't finish: ${what}: ${it.result.summary}. pocp ship runs it again`);
+    else if (it.state === 'running') lines.push(`${it.check} running in the background: ${what}`);
+    else if (it.state === 'queued') lines.push(`${it.check} queued: ${what}${states.worker ? '' : ' (no worker is running; pocp ship runs it now)'}`);
+    else lines.push(`${it.check} pending: ${what} (pocp ship runs it now)`);
   }
   return lines;
 }

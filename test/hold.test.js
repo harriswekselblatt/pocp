@@ -42,8 +42,10 @@ test('one sentence per hold, sharpened by the guard verdict, and one command for
   assert.doesNotMatch(holdReason('pocp-approve-tests'), /old tests still pass on the new code, but/);
   // The gravest verdict speaks when packets disagree.
   assert.equal(holdExplanation([{ label: 'pocp-approve-tests', verdicts: ['needs-review', 'behavior-changed'] }]).items[0].verdict, 'behavior-changed');
-  // Local mode has no labels: the command is the verify run the person gives, bound to the head.
-  assert.equal(holdExplanation(['pocp-approve-tests'], { local: true }).command, 'pocp verify --require-coverage --rerun main..HEAD --accept-test-change=$(git rev-parse HEAD)');
+  // Local mode has no labels: a test change alone is approved with pocp approve (it sticks to
+  // that test change); with a rules change too, the verify run the person gives, bound to the head.
+  assert.equal(holdExplanation(['pocp-approve-tests'], { local: true }).command, 'pocp approve');
+  assert.equal(holdExplanation(['pocp-approve-tests', 'pocp-approve-policy'], { local: true }).command, 'pocp verify --require-coverage --rerun main..HEAD --accept-test-change=$(git rev-parse HEAD) --accept-policy-change=$(git rev-parse HEAD)');
   assert.match(holdExplanation(['pocp-approve-tests'], { local: true }).text, /Running it means/);
   assert.equal(holdExplanation(['pocp-approve-tests'], { local: true }).who, LOCAL_WHO_TEXT);
   assert.equal(holdExplanation([]), null);
@@ -572,6 +574,7 @@ test('local mode: the hold names the one command and says only the person approv
   // GitHub mode says a maintainer, never the author.
   assert.equal(holdExplanation(['pocp-approve-tests'], { number: 7, repository: 'o/r' }).who, CI_WHO_TEXT);
   // A base that isn't a plain ref name never reaches the shell.
-  assert.equal(localApproveCommand(['pocp-approve-tests'], 'main; rm -rf ~'), 'pocp verify --require-coverage --rerun main..HEAD --accept-test-change=$(git rev-parse HEAD)');
+  assert.equal(localApproveCommand(['pocp-approve-tests', 'pocp-approve-policy'], 'main; rm -rf ~'), 'pocp verify --require-coverage --rerun main..HEAD --accept-test-change=$(git rev-parse HEAD) --accept-policy-change=$(git rev-parse HEAD)');
+  assert.equal(localApproveCommand(['pocp-approve-tests'], 'main; rm -rf ~'), 'pocp approve');
   assert.equal(localApproveCommand(['pocp-approve-coverage']), null);
 });

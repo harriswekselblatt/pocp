@@ -22,8 +22,10 @@ export function createDeep({ root, VERSION, policyInForce, verify }) {
   /**
    * What the deep check has to say about `rev`:
    * { commit, parent, applies, files, mode, mutants, key, change_id, merge? }.
-   * - applies: the commit changed existing tests or test setup, the guard mode in force is
-   *   "block" and planted bugs are on. Otherwise nothing is pending for it.
+   * - applies: the commit changed existing tests or test setup and the guard mode in force is
+   *   "block". Otherwise nothing is pending for it. In fast mode (no planted bugs) the check is
+   *   the fast one, which sends nearly every test change to a person: the same gate and the
+   *   same sticky approval apply.
    * - key: names the deep result. It covers everything that decides the result: the code
    *   before and after (tests included) and the policy files on both sides.
    * - change_id: names a person's approval. It covers only the test change itself, so later
@@ -48,7 +50,7 @@ export function createDeep({ root, VERSION, policyInForce, verify }) {
     }
     const guard = detectTestChanges(root, { to: commit, config: pol.cfgAt, commands: requirementCommands(pol.rulesAt) });
     const files = guard.files;
-    const applies = files.length > 0 && guard.mode === 'block' && mutants > 0;
+    const applies = files.length > 0 && guard.mode === 'block';
     if (!files.length) return { commit, parent, applies, files, mode: guard.mode, mutants };
     const policy = ['.proof/rules.json', '.proof/config.json'].flatMap((f) => [blobAt(root, parent, f), blobAt(root, commit, f)]);
     const key = sha256Hex(JSON.stringify(['pocp-deep-v1', g.subjectHashRev(root, parent), g.subjectHashRev(root, commit), policy, mutants]));

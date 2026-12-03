@@ -67,6 +67,20 @@
       "obligation": "o2",
       "by": "Harris Wekselblatt",
       "subject": "sha256:ff6c6b4a4d88faa0b4d15b75c48cedee0e1cf11c853da2d2c8fb64fc43ee1a8f"
+    },
+    {
+      "at": "2026-12-03T05:08:46.741Z",
+      "event": "handed_to_ci",
+      "obligation": "o1",
+      "by": "Harris Wekselblatt",
+      "subject": "sha256:b15ef3ab6f27ddf3819d4546b87eba448d9252b47920ba67b00950ea0a04a51b"
+    },
+    {
+      "at": "2026-12-03T05:08:46.748Z",
+      "event": "handed_to_ci",
+      "obligation": "o2",
+      "by": "Harris Wekselblatt",
+      "subject": "sha256:b15ef3ab6f27ddf3819d4546b87eba448d9252b47920ba67b00950ea0a04a51b"
     }
   ],
   "deferrals": [
@@ -85,6 +99,24 @@
       "subject": "sha256:ff6c6b4a4d88faa0b4d15b75c48cedee0e1cf11c853da2d2c8fb64fc43ee1a8f",
       "by": "Harris Wekselblatt",
       "at": "2026-12-03T04:44:03.095Z",
+      "to": "ci-run",
+      "reason": "ci.defer_heavy: the test guard (block mode) runs in CI"
+    },
+    {
+      "obligation": "o1",
+      "obligation_digest": "sha256:547149be10cab1d2faf6e5ca23fbf6d5a1fca312cbda302db9aa84f8c5645030",
+      "subject": "sha256:b15ef3ab6f27ddf3819d4546b87eba448d9252b47920ba67b00950ea0a04a51b",
+      "by": "Harris Wekselblatt",
+      "at": "2026-12-03T05:08:46.741Z",
+      "to": "ci-run",
+      "reason": "ci.defer_heavy: the rule marks this check \"defer\": \"ci\""
+    },
+    {
+      "obligation": "o2",
+      "obligation_digest": "sha256:76422bf2ba8cd45d55381c25e6c8a29bf67e49037d119bf4d1877d4faf4f694f",
+      "subject": "sha256:b15ef3ab6f27ddf3819d4546b87eba448d9252b47920ba67b00950ea0a04a51b",
+      "by": "Harris Wekselblatt",
+      "at": "2026-12-03T05:08:46.748Z",
       "to": "ci-run",
       "reason": "ci.defer_heavy: the test guard (block mode) runs in CI"
     }

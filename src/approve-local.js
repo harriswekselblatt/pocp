@@ -115,7 +115,7 @@ export async function approveLocal(engine, { id = null, tty = false, env = proce
     }
     if (open.length > 1) {
       say(`${open.length} test changes are open. Approve one at a time:`);
-      for (const it of open) say(`  pocp approve ${idOf(it)}   ${short(it.commit)} "${terminalSafe(it.subject, 60)}" (${it.state === 'held' ? 'held' : 'deep check not finished'})`);
+      for (const it of open) say(`  pocp approve ${idOf(it)}   ${short(it.commit)} "${terminalSafe(it.subject, 60)}" (${it.state === 'held' ? 'held' : `${it.check} not finished`})`);
       return { ok: false, code: 'several' };
     }
     [target] = open;
@@ -125,12 +125,12 @@ export async function approveLocal(engine, { id = null, tty = false, env = proce
     return { ok: true, code: 'not-held' };
   }
   if (target.state === 'clean') {
-    say(`Nothing to approve: the deep check passed for ${short(target.commit)} "${terminalSafe(target.subject, 60)}".`);
+    say(`Nothing to approve: the ${target.check} passed for ${short(target.commit)} "${terminalSafe(target.subject, 60)}".`);
     return { ok: true, code: 'not-held' };
   }
   // Never an approval of something nobody has checked: finish the deep check first.
   if (target.state !== 'held') {
-    say(`The deep check of ${short(target.commit)} "${terminalSafe(target.subject, 60)}" hasn't finished. Running it now, so you see what it finds before you decide...`);
+    say(`The ${target.check} of ${short(target.commit)} "${terminalSafe(target.subject, 60)}" hasn't finished. Running it now, so you see what it finds before you decide...`);
     let record = null;
     try {
       record = await engine.deepCheck(target.commit, { jobs });
@@ -143,11 +143,11 @@ export async function approveLocal(engine, { id = null, tty = false, env = proce
     }
     target = deepState(engine, target.commit);
     if (target?.state === 'clean') {
-      say('The deep check passed: nothing to approve.');
+      say('The check passed: nothing to approve.');
       return { ok: true, code: 'not-held' };
     }
     if (!target || target.state !== 'held') {
-      say(`The deep check didn't finish${target?.result?.summary ? `: ${terminalSafe(target.result.summary, 400)}` : ''}. Nothing is known about the tests yet, so there is nothing to approve: run pocp ship again when the machine is less busy.`);
+      say(`The check didn't finish${target?.result?.summary ? `: ${terminalSafe(target.result.summary, 400)}` : ''}. Nothing is known about the tests yet, so there is nothing to approve: run pocp ship again when the machine is less busy.`);
       return { ok: false, code: 'unfinished' };
     }
   }

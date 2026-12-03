@@ -31,7 +31,9 @@ const labelStep = (label, pr = pullRequestRef()) => `adds the \`${label}\` label
 // matching flag on verify before a merge, given by you, so a person step says so (`who`).
 const ACCEPT_FLAG = { [APPROVE_TESTS_LABEL]: 'accept-test-change', [APPROVE_POLICY_LABEL]: 'accept-policy-change', [APPROVE_INCONCLUSIVE_LABEL]: 'accept-inconclusive' };
 export const LOCAL_WHO = 'you, before merging (local mode)';
-const localStep = (label) => `in local mode you approve it before merging, after reading it: pocp verify --require-coverage --rerun <base>..HEAD --${ACCEPT_FLAG[label]} <head sha>`;
+const localStep = (label) => (label === APPROVE_TESTS_LABEL
+  ? 'in local mode you approve it yourself, after reading it, in your own terminal: pocp approve'
+  : `in local mode you approve it before merging, after reading it: pocp verify --require-coverage --rerun <base>..HEAD --${ACCEPT_FLAG[label]} <head sha>`);
 
 /** The step that approves `label`: a maintainer adds it (CI), or, in local mode, you pass verify's flag. `how` reads "a maintainer <how>adds…". */
 export function approvalStep(label, { local = false, how = '' } = {}) {

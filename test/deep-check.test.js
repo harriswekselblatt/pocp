@@ -67,7 +67,7 @@ test('a weakened test committed as pending: the deep check finds it', async () =
   assert.match(rec.summary, /miss/);
 });
 
-test('no deep check for a commit without a test change, in fast mode, or on the first commit', async () => {
+test('no check for a commit without a test change or on the first commit; fast mode has the fast one', async () => {
   const dir = guardedRepo();
   const engine = createPocp({ cwd: dir });
   assert.equal(engine.deepInfo('HEAD').applies, false, 'the first commit has nothing to compare with');
@@ -85,7 +85,11 @@ test('no deep check for a commit without a test change, in fast mode, or on the 
   git(fast, '-c', 'core.hooksPath=/dev/null', 'commit', '-q', '-m', 'test change');
   const info = createPocp({ cwd: fast }).deepInfo('HEAD');
   assert.deepEqual(info.files, ['test/math.check.mjs']);
-  assert.equal(info.applies, false, 'fast mode plants no bugs, so nothing is pending');
+  assert.equal(info.applies, true, 'fast mode sends test changes to a person: the same gate and approval apply');
+  const rec = await createPocp({ cwd: fast }).deepCheck('HEAD', { jobs: 1 });
+  assert.equal(rec.passed, false);
+  assert.equal(rec.verdict, 'needs-review');
+  assert.equal(rec.unfinished, false);
 });
 
 test('names are by content: a reworded commit keeps them, another edit of the tests gets new ones', () => {

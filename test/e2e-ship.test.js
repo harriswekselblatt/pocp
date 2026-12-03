@@ -92,7 +92,7 @@ test('an approval of that exact test change clears it; later commits don\'t reop
   writeApproval(dir, { pocp: 1, change_id: info.change_id, commit, files: info.files, verdict: 'detection-dropped', by: 'Pat', at: '2026-01-02T03:04:05.000Z' });
   const ship = pocp(dir, ['ship']);
   assert.equal(ship.code, 0, ship.stdout + ship.stderr);
-  assert.match(ship.stdout, /relied on: approved by Pat, 2026-01-02 03:04 \(the deep check had found: detection-dropped\): [0-9a-f]{9} "tidy the test"/);
+  assert.match(ship.stdout, /relied on: approved by Pat, 2026-01-02 03:04 \(the check had found: detection-dropped\): [0-9a-f]{9} "tidy the test"/);
 
   // A later commit that leaves the tests alone: still approved, nothing asked again.
   write(dir, 'README.md', '# sample\n\nmore\n');

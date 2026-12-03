@@ -513,7 +513,21 @@ it. Approvals are `--accept-*` flags on that verify, so anything that can run co
 machine, an agent included, can approve its own test change or policy loosening: a local
 approval is not a person-only gate. Switching a repository to local mode is itself a policy
 loosening (`ci.mode switched to "local"`), so a pull request in a CI repository can't choose it
-for itself without `pocp-approve-policy`. Use local mode where the author is
+for itself without `pocp-approve-policy`.
+
+In deep mode a test change is committed after only "the old tests still pass on the new code";
+the planted-bug half runs after the commit, and `pocp ship` (and the pre-push hook) refuses until
+every such commit has a clean deep result or a person's approval (`pocp approve`). So a weakened
+test can sit in local history until that gate, and the gate is no stronger than the rest of
+local mode: a saved deep result and a saved approval are plain files in the repository's git
+folder, and anything that can write there as the same user, an agent included, can forge one,
+just as it can pass an `--accept-*` flag or push with `--no-verify`. `pocp approve` asks for a
+terminal and a typed word and refuses when it sees an agent's environment, which stops an agent
+approving by accident, not one that sets out to. The backstop is that `pocp ship` lists every
+result and approval it relied on, each time, with who approved and when: a record nobody made
+is in plain sight. Local mode stops quiet weakening, not a determined cheat on the same machine.
+With CI none of this is trusted: `verify --rerun` runs the whole check again and reads no saved
+result. Use local mode where the author is
 the only one merging and CI isn't available or worth its cost, not to keep out an agent that can
 run git itself.
 

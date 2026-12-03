@@ -65,17 +65,17 @@ export async function runShip(engine, { ranges = null, run = true, jobs, write =
       let it = first;
       // The background worker is on this very commit: wait for it rather than run it twice.
       while (it.state === 'running') {
-        write(`pocp ship: waiting for the background deep check of ${short(it.commit)}\n`);
+        write(`pocp ship: waiting for the background ${it.check} of ${short(it.commit)}\n`);
         while (liveWorker(root) && !readResult(root, it.key) && queued(root).some((e) => e.commit === it.commit)) await sleep(WAIT_POLL_MS);
         it = deepState(engine, it.commit);
       }
       if (!['pending', 'queued', 'unfinished'].includes(it.state)) continue;
-      write(`pocp ship: running the deep check of ${short(it.commit)} "${terminalSafe(it.subject, 72)}" now (${fileList(it.files)})\n`);
+      write(`pocp ship: running the ${it.check} of ${short(it.commit)} "${terminalSafe(it.subject, 72)}" now (${fileList(it.files)})\n`);
       let record;
       try {
         record = await engine.deepCheck(it.commit, { jobs });
       } catch (err) {
-        record = { pocp: 1, key: it.key, change_id: it.change_id, commit: it.commit, files: it.files, passed: false, unfinished: true, verdict: 'inconclusive', summary: `the deep check could not run: ${err?.message || err}`, at: new Date().toISOString() };
+        record = { pocp: 1, key: it.key, change_id: it.change_id, commit: it.commit, files: it.files, passed: false, unfinished: true, verdict: 'inconclusive', summary: `the ${it.check} could not run: ${err?.message || err}`, at: new Date().toISOString() };
       }
       if (record) {
         writeResult(root, record);
@@ -109,7 +109,7 @@ export function formatShip(r) {
   } else if (r.ok) {
     lines.push(r.items.length ? `pocp ship: ready to push or merge: ${scope}, ${r.relied.length} test change(s) cleared` : `pocp ship: ready to push or merge: ${scope}, no test change among them`);
   } else {
-    const parts = [r.held.length ? `${r.held.length} test change(s) need your decision` : '', r.open.length ? `${r.open.length} deep check(s) didn't finish` : ''].filter(Boolean);
+    const parts = [r.held.length ? `${r.held.length} test change(s) need your decision` : '', r.open.length ? `${r.open.length} check(s) didn't finish` : ''].filter(Boolean);
     lines.push(`pocp ship: NOT ready: ${parts.join(', ')} (${scope})`);
   }
   for (const it of r.held) {
@@ -127,8 +127,8 @@ export function formatShip(r) {
     else lines.push(`  ${it.state === 'running' ? 'running in the background' : it.state === 'queued' ? 'queued' : 'not checked yet'}: ${what(it)}${r.enforcing ? '' : ' (CI checks it)'}`);
   }
   for (const it of r.relied) {
-    if (it.state === 'clean') lines.push(`  relied on: deep check passed, saved ${when(it.result.at)}: ${what(it)}`);
-    else lines.push(`  relied on: approved by ${terminalSafe(it.approval.by || 'a person', 60)}, ${when(it.approval.at)}${it.approval.verdict ? ` (the deep check had found: ${it.approval.verdict})` : ''}: ${what(it)}`);
+    if (it.state === 'clean') lines.push(`  relied on: ${it.check} passed, saved ${when(it.result.at)}: ${what(it)}`);
+    else lines.push(`  relied on: approved by ${terminalSafe(it.approval.by || 'a person', 60)}, ${when(it.approval.at)}${it.approval.verdict ? ` (the check had found: ${it.approval.verdict})` : ''}: ${what(it)}`);
   }
   if (r.relied.length) lines.push('  These are records on this machine; if one surprises you, look before you push.');
   return lines.join('\n');

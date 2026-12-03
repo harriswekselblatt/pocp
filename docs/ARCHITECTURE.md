@@ -31,6 +31,7 @@ uses:
 |---|---|
 | `engine/context.js` | `createContext`: shared setup for one engine: repository root, store, runner, actor, events and locks; rules and config in force; host hooks; merge filtering; the staged, guard, landed and subject caches; and loading, saving and listing packets |
 | `engine/gate.js` | `createGate`: decide whether the staged change may be committed, suggest a packet for uncovered files, and check an edit before it is made |
+| `engine/deep.js` | `createDeep`: the deep check on a commit already made: whether it needs one, the names its result and a person's approval are saved under (by content), and running it |
 | `engine/land.js` | `createLand`: trailer lines for proven packets that cover the staged files, and marking packets landed once their commit exists |
 | `engine/misses.js` | `createMisses`: record a bug that escaped, link it to the packets that let it through (`blame`), close it with a rule whose check, replayed, catches it where it escaped |
 | `engine/packets.js` | `createPackets`: packet operations: open a packet, add a check, widen what it covers, sync, mark ready, abandon, attest, defer to CI, evaluate one against a subject, and report status |
@@ -63,6 +64,7 @@ Rules for a part:
 | `runner.js`, `isolate.js`, `run-result.js`, `output-tail.js`, `exit.js`, `machine-slots.js` | Running checks, isolated runs, how a run ended, cleanup, the machine-wide limit on checks at once |
 | `sign.js`, `hash.js`, `trailer.js`, `glob.js` | Signatures, digests, commit trailers, globs |
 | `status-report.js`, `approvals.js`, `ci-results.js`, `ci-github.js` | The trusted CI reporter, approval labels, recorded CI results, GitHub setup |
+| `deep-store.js`, `deep-queue.js`, `ship.js`, `approve-local.js` | After the commit: saved deep results, approvals and the queue (in the git folder); the background worker and where each test change stands; the push gate (`pocp ship`); a person's approval in local mode |
 | `init.js`, `doctor.js`, `fix.js`, `history.js`, `metrics.js`, `host.js` | Setup, health checks, `pocp fix`, history replay, metrics, host policy modules |
 
 ## Tests that hold it in place

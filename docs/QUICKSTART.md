@@ -105,7 +105,7 @@ a maintainer's label on GitHub.
 | Re-run on another machine | every pull request | none; `verify --require-coverage --rerun` on yours before merging |
 | Unverified merges blocked | with branch protection | never |
 | `git commit --no-verify` | caught by verify | caught only if you verify before merging |
-| Test and policy approvals | a maintainer's label | you, through `--accept-*` |
+| Test and policy approvals | a maintainer's label | you: `pocp approve` for a test change, `--accept-*` for the rules |
 | You trust | the runner and GitHub | your own machine |
 | Costs | Actions minutes: about one extra test run per pull request | nothing |
 
@@ -145,6 +145,31 @@ an agent included, can pass `--accept-*` itself, just as it can run `git commit 
 is the same trade as the rest of local mode: you trust your own machine. Where you need a test
 change or a policy loosening to wait for a person, use CI, where only a maintainer's label
 approves it.
+
+**Deep mode: commits don't wait.** With planted bugs on (`pocp init --deep`), a commit that
+edits tests runs only "the old tests still pass on the new code" and goes ahead marked *deep
+check pending*. The planted-bug half runs after the commit, in the background, one test suite at
+a time across the whole machine. `pocp status` and the next `pocp fix` say what it found. Before
+a push or a merge:
+
+```bash
+pocp ship
+```
+
+It runs whatever is still pending, then says `ready to push or merge` or what is held, and lists
+every saved result and approval it relied on. It never pushes. `git push` runs the same check
+(the pre-push hook) and is refused while something is held. For a held test change, read it,
+then either fix the tests in a new commit or approve it yourself, in your own terminal:
+
+```bash
+pocp approve
+```
+
+It shows what changed and what the check found, and asks you to type `approve`. The approval is
+tied to that exact test change: later commits don't ask again, and editing those tests again
+does. It refuses without a terminal and when a coding agent runs it. Saved results and approvals
+are files in the repository's git folder, shared by its worktrees and never committed; like the
+flags above, they are only as trustworthy as your machine ([THREAT-MODEL.md](THREAT-MODEL.md)).
 
 `pocp doctor` reports local mode, POCP workflows still running in it, and Actions jobs that
 GitHub doesn't start for billing reasons.

@@ -171,7 +171,7 @@ export const COMMANDS = {
     summary: 'before a push or merge: every test change committed as "deep check pending" must be clean or approved; runs what is still pending',
     usage: ['ship [<base>..<head>] [--no-run] [--jobs <n>]', 'ship --hook <remote>   (the pre-push hook; refs on stdin)'],
     engine: true,
-    flags: { hook: str('remote', 'run as the pre-push hook for this remote'), 'no-run': bool('only report: run nothing'), jobs: str('n', 'checks at once (default 2)') },
+    flags: { hook: bool('run as the pre-push hook (the remote\'s name follows; refs on stdin)'), 'no-run': bool('only report: run nothing'), jobs: str('n', 'checks at once (default 2)') },
   },
   land: {
     summary: "report which packets a commit's trailers land (writes nothing)",

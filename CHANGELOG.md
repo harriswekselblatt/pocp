@@ -2,10 +2,33 @@
 
 ## Unreleased
 
-Clearer holds in local mode. What gets held, and how approving works, is unchanged.
+Commits don't wait, and approvals stick (deep mode, `guard.tests: "block"`).
 
-- In local mode a held change now names the one command that approves it (`pocp verify … --accept-…=$(git rev-parse HEAD)`,
-  one flag per reason), after "you approve with:", and in `--json` as `hold.command`. Before,
+- **A commit that edits tests no longer waits for planted bugs.** `pocp fix` runs "the old tests
+  still pass on the new code" (about two runs of the suite) and the commit goes ahead marked
+  *deep check pending*. A behaviour change is still held at commit time. The planted-bug half runs
+  after the commit, in the background: one worker per repository, one suite at a time, yielding
+  to foreground work between suites. `pocp status`, the next `pocp fix` and `pocp deep` say what
+  it found. `pocp prove` still runs the whole check at once; fast mode, attest and warn modes and
+  `ci.defer_heavy` are unchanged. `POCP_DEEP_WORKER=off` stops the background worker.
+- **New: `pocp ship` and a pre-push hook.** In local mode a push is refused until every commit's
+  test change has a clean deep result or your approval; anything still pending runs there. It
+  lists every saved result and approval it relied on, and never pushes. With CI it only reports:
+  `verify --rerun` is unchanged, always runs the whole check and trusts no saved result. Run
+  `pocp hooks install` once to add the pre-push hook to an existing setup.
+- **New in local mode: `pocp approve`.** It shows the held test change and what the check found,
+  asks you to type one word, and saves an approval tied to the content of that test change. Later
+  commits don't ask again; editing those tests again does. It needs a terminal and refuses under
+  a coding agent. A held test change now names `pocp approve` as its one command (before: a
+  `pocp verify … --accept-test-change=…` line). `pocp approve owner/repo#n` is unchanged.
+- Saved results and approvals are files in the repository's git folder (shared by worktrees,
+  never committed). They are only as trustworthy as the machine: see "Local mode" in
+  docs/THREAT-MODEL.md.
+
+Clearer holds in local mode.
+
+- In local mode a held change now names the one command that approves it (`pocp approve` for a test
+  change; for the rules, `pocp verify … --accept-…=$(git rev-parse HEAD)`), after "you approve with:", and in `--json` as `hold.command`. Before,
   `hold.command` was empty in local mode. A new `hold.who` says who may approve: in local mode, only
   the person, in their own terminal, never their agent.
 - `examples/agent-instructions.md` has a local-mode section: the agent explains a hold up front,

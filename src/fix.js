@@ -257,7 +257,7 @@ export function formatFix(r) {
   // Nothing to prove, but a maintainer may still have to approve it (a policy change): say so.
   if (r.ok && r.nothing_to_prove && !r.needs_person.length) return 'pocp fix: ready to commit (git commit): nothing staged needs proof';
   const onlyTests = r.needs_person.length && r.needs_person.every((x) => x.code === 'test_change');
-  // Local mode (ci.mode "local"): no CI; you approve before merging, through verify.
+  // Local mode (ci.mode "local"): no CI; you approve before merging (pocp approve).
   const local = Boolean(r.gate?.local_mode);
   const awaiting = local
     ? (onlyTests ? 'the test change needs your approval before you merge (local mode)' : 'it needs your approval before you merge (local mode, see below)')
@@ -293,7 +293,7 @@ export function formatFix(r) {
         lines.push(`  did: handed ${what} to CI instead of running ${n > 1 ? 'them' : 'it'} here (ci.defer_heavy). Not proven yet: CI's verify --rerun runs ${n > 1 ? 'them' : 'it'} before merge, and the required pocp status holds the merge until ${n > 1 ? 'they pass' : 'it passes'}. To run ${n > 1 ? 'them' : 'it'} here instead: pocp fix --no-defer`);
       }
     }
-    else if (a.action === 'defer') lines.push(local ? `  did: left ${a.packet} ${a.obligations.join(', ')} for your approval: in local mode you approve the test change before merging, through verify` : `  did: handed ${a.packet} ${a.obligations.join(', ')} to CI: a maintainer approves the test change there (no sign-off from you)`);
+    else if (a.action === 'defer') lines.push(local ? `  did: left ${a.packet} ${a.obligations.join(', ')} for your approval: in local mode you approve the test change yourself, with pocp approve` : `  did: handed ${a.packet} ${a.obligations.join(', ')} to CI: a maintainer approves the test change there (no sign-off from you)`);
     else if (a.action === 'stage') lines.push(`  did: staged ${a.packets.map((id) => `.proof/packets/${id}.json`).join(', ')}`);
     else if (a.action === 'note') lines.push(`  note: ${a.detail}`);
   }

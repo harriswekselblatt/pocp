@@ -78,7 +78,7 @@ test('approve: shows what changed and what was found, asks one question, saves t
 
   const ship = pocp(dir, ['ship']);
   assert.equal(ship.code, 0, ship.stdout + ship.stderr);
-  assert.match(ship.stdout, /relied on: approved by .+ \(the deep check had found: detection-dropped\)/);
+  assert.match(ship.stdout, /relied on: approved by .+ \(the check had found: detection-dropped\)/);
 });
 
 test('approved, then another commit: still approved; then the tests edited again: reopened', async () => {
@@ -185,7 +185,7 @@ test('a deep check that hasn\'t run is run first: no approval of something nobod
   const r2 = await approveLocal(createPocp({ cwd: clean }), q.opts);
   assert.equal(r2.code, 'not-held');
   assert.equal(q.asked.length, 0);
-  assert.match(q.said.join('\n'), /The deep check passed: nothing to approve/);
+  assert.match(q.said.join('\n'), /The check passed: nothing to approve/);
 });
 
 test('several open: listed with their ids, one at a time', async () => {

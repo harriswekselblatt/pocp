@@ -86,6 +86,8 @@ const LOCAL_ACCEPT = Object.freeze({
   'pocp-approve-policy': 'accept-policy-change',
   'pocp-approve-inconclusive': 'accept-inconclusive',
 });
+/** The one command that approves a held test change in local mode. */
+export const LOCAL_APPROVE_TESTS = 'pocp approve';
 /** Who approves, in words an agent can repeat as they are. */
 export const LOCAL_WHO_TEXT = 'Only you can approve this: run the command yourself, in your own terminal, after reading why. An agent must not run it for you.';
 export const CI_WHO_TEXT = 'Only a maintainer can approve this, never the author of the change or their agent.';
@@ -96,6 +98,9 @@ const SAFE_REF = /^[A-Za-z0-9][A-Za-z0-9/._-]*$/;
 export function localApproveCommand(labels, base = 'main') {
   const flags = labels.map((l) => LOCAL_ACCEPT[l]).filter(Boolean);
   if (!flags.length) return null;
+  // A test change alone: `pocp approve` (approve-local.js). It shows what changed and what the
+  // deep check found, asks once, and the approval sticks to that test change.
+  if (labels.length === 1 && labels[0] === 'pocp-approve-tests') return LOCAL_APPROVE_TESTS;
   const b = SAFE_REF.test(String(base)) ? base : 'main';
   return `pocp verify --require-coverage --rerun ${b}..HEAD ${flags.map((f) => `--${f}=$(git rev-parse HEAD)`).join(' ')}`;
 }
@@ -104,8 +109,9 @@ export function localApproveCommand(labels, base = 'main') {
  * The hold explanation: every label a change waits for, one sentence each, what the label
  * means, and the one command that adds them all. `needs`: label names, or
  * [{ label, verdicts?, files? }] (decision.js). Unknown labels are dropped. `local`: local mode
- * has no labels; the command is the verify run that approves them (`localBase`..HEAD, one
- * --accept-* flag per label, bound to the head it runs on), for the person to run themselves.
+ * has no labels; the command is `pocp approve` for a test change alone, else the verify run that
+ * approves them (`localBase`..HEAD, one --accept-* flag per label, bound to the head it runs on),
+ * for the person to run themselves.
  * Returns null when nothing is held, else
  * { labels, items: [{ label, reason, means, files, verdict? }], command, who, line, text }
  *   who: who may approve, said so an agent repeats it instead of offering to "handle" it.
