@@ -101,3 +101,56 @@ test('the same test change gets the same sample, whatever commit carries it', as
   git(fx.dir, '-c', 'core.hooksPath=/dev/null', 'commit', '-q', '-m', 'source only');
   assert.equal(contentGuardSeed(fx.dir, 1, { before: fx.base, after: git(fx.dir, 'rev-parse', 'HEAD'), files: [TEST] }), seedOf(one));
 });
+
+// Two more shapes of the same question: which files may the sample leave out?
+// - Add an import: a test that reaches the code by running a command names no source file.
+//   Weakening it and adding one import of a small file must not narrow the sample to that file.
+// - An index file: a test that loads the code through a file that only passes it on
+//   (`export … from`) is still checked on the code behind it.
+const CLI_TEST = 'test/bench-cli.test.js';
+const CLI = (assertion, extra = '') => [
+  "import test from 'node:test';",
+  "import assert from 'node:assert/strict';",
+  "import { execFileSync } from 'node:child_process';",
+  extra,
+  "const out = execFileSync(process.execPath, ['--input-type=module', '-e', \"import { isAdult } from './src/bench/flags.js'; console.log(isAdult(18));\"], { encoding: 'utf8' }).trim();",
+  `test('isAdult through a command', () => { ${assertion} });`,
+  '',
+].join('\n');
+const VIA_INDEX = (assertion) => [
+  "import test from 'node:test';",
+  "import assert from 'node:assert/strict';",
+  "import { isAdult } from '../src/bench/index.js';",
+  `test('isAdult through the index file', () => { ${assertion} });`,
+  '',
+].join('\n');
+
+async function judgeFile(file, before, after, extraFiles = {}) {
+  const fx = repo();
+  for (const [rel, text] of Object.entries({ ...extraFiles, [file]: before })) write(fx.dir, rel, text);
+  git(fx.dir, 'rm', '-q', TEST);
+  git(fx.dir, 'add', '-A');
+  git(fx.dir, '-c', 'core.hooksPath=/dev/null', 'commit', '-q', '-m', 'base with this test');
+  const base = git(fx.dir, 'rev-parse', 'HEAD');
+  write(fx.dir, file, after);
+  git(fx.dir, 'add', '-A');
+  git(fx.dir, '-c', 'core.hooksPath=/dev/null', 'commit', '-q', '-m', 'change the test');
+  const rev = git(fx.dir, 'rev-parse', 'HEAD');
+  const seed = contentGuardSeed(fx.dir, 1, { before: base, after: rev, files: [file] });
+  return runGuardCheck({ root: fx.dir, base, rev, changes: [{ status: 'M', path: file, kind: 'test' }], checks: [{ id: 'a', run: `node --test ${file}`, timeout_ms: 60_000 }], sourceGlobs: ['src/**'], links: [], guardGlobs: { test: ['test/**'], runner: [] }, runObligation, seed, mutants: 10, jobs: 2 });
+}
+
+test('add an import: a weakened command-running test that starts importing a small file is still checked on every file', async () => {
+  const res = await judgeFile(CLI_TEST, CLI("assert.equal(out, 'true');"), CLI('assert.ok(true);', "import '../src/bench/other.js';"));
+  assert.equal(res.detection.scope, 'rule', 'the old test named no source file, so the sample is not narrowed');
+  assert.equal(res.verdict, 'detection-dropped', res.summary);
+  assert.ok(res.detection.lost.some((m) => m.file === SRC));
+});
+
+test('an index file: a weakened test that loads the code through a re-exporting file is held on the code behind it', async () => {
+  const res = await judgeFile('test/bench-index.test.js', VIA_INDEX('assert.equal(isAdult(18), true);'), VIA_INDEX('assert.ok(true);'), { 'src/bench/index.js': "export { isAdult } from './flags.js';\n" });
+  assert.equal(res.detection.scope, 'change');
+  assert.equal(res.verdict, 'detection-dropped', res.summary);
+  assert.deepEqual([...new Set(res.detection.lost.map((m) => m.file))], [SRC]);
+  assert.doesNotMatch(JSON.stringify(res), /src\/bench\/other\.js/, 'the file nothing loads is still never cited');
+});

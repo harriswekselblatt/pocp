@@ -429,9 +429,14 @@ runnable obligations. Every run below is in its own fresh copy of the code.
    file's bugs) and in files the change itself touches. Sites on lines the change touched,
    and in the files the changed tests reach, come first; other sites of touched files fill
    the rest of the budget (`guard.mutants`, default 10). A file the change neither reaches
-   nor touches gets no planted bug. Only when that leaves no site at all (tests that reach
-   no guarded file POCP can see, such as tests that run a command) is the sample drawn from
-   every guarded file (`detection.scope` is `"rule"` instead of `"change"`). A weakening
+   nor touches gets no planted bug. A file that only passes other files on (JavaScript's
+   `export … from`, a Python `__init__.py`) is followed to the files it names. The sample is
+   drawn from every guarded file instead (`detection.scope` is `"rule"` instead of
+   `"change"`) when a changed test, as it was before the change, reached no guarded file POCP
+   can see (tests that run a command, for example), or when no site is left: otherwise one
+   added import of a small file would narrow the check to that file. A new test file has no
+   earlier version, so the files it reaches itself count; a new file that damages other tests
+   while reaching only files the old tests don't cover isn't sampled. A weakening
    that matters only in a file outside that set isn't sampled. A test reaches a file by a
    relative import or path, a module or class name matched as a path ending (Python, Go,
    Rust, Java/Kotlin, C#, PHP, Ruby), the same package (Go, Java/Kotlin), or the naming habit

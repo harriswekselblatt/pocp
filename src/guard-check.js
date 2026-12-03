@@ -1281,27 +1281,75 @@ export function importedFiles(testPath, text, known) {
 }
 
 /**
+ * `loaded`, plus the files those re-export, followed through (an index file that passes other
+ * files on). JS: `export … from './x.js'` lines. Python: what an `__init__.py` imports. Each
+ * file is read as it was at the base and as it is now. Bounded: at most 200 files.
+ */
+function withReexports(loaded, textAt, known) {
+  const out = new Set(loaded);
+  const queue = [...out];
+  while (queue.length && out.size < 200) {
+    const file = queue.shift();
+    const ext = path.posix.extname(file);
+    const lang = IMPORT_LANG[ext];
+    if (lang !== 'js' && !(lang === 'py' && path.posix.basename(file) === '__init__.py')) continue;
+    for (const text of textAt(file)) {
+      if (!text) continue;
+      const passed = lang === 'js' ? (text.match(REEXPORT_RE) || []).join('\n') : text;
+      if (!passed) continue;
+      for (const f of IMPORTS[lang](passed).length ? importedFiles(file, passed, known) : []) {
+        if (!out.has(f)) {
+          out.add(f);
+          queue.push(f);
+        }
+      }
+    }
+  }
+  return out;
+}
+const REEXPORT_RE = /^\s*export\s+(?:\*(?:\s+as\s+[\w$]+)?|(?:type\s+)?\{[^}]*\})\s*from\s*['"][^'"]+['"]/gm;
+
+/**
  * The seeded sample, both sides use it. Bugs are planted only where this change can have
  * weakened the tests: in guarded source the changed tests load (their old or their new version:
  * a test that stops importing a file must still catch that file's bugs), and in guarded source
  * the change itself touches. Lines the change touched and the loaded files come first; other
  * lines of touched files top up the budget. A file neither loaded nor touched is left alone:
  * a bug there says nothing about this change, and was how untouched files got cited.
- * Only when that leaves nothing to plant (the tests load no guarded source POCP can see, such
- * as tests that run a command) is the sample drawn from every file under the rule (`scope`
- * "rule" instead of "change").
+ * A file that only passes other files on (`export … from './x.js'`, a Python `__init__.py`) is
+ * followed to the files it names, so tests that load code through an index file are checked
+ * on that code.
+ * The sample is drawn from every file under the rule (`scope` "rule" instead of "change")
+ * when a changed test, as it was before the change, loaded no guarded source POCP can see
+ * (tests that run a command), or when nothing is left to plant.
+ * Otherwise adding one import of a small file would narrow the check to that file.
  */
 export function mutationPlan({ root, base, rev, dir, changes, sourceGlobs, exclude, guardGlobs, mutants, seed }) {
   const known = new Set(treeFiles(root, rev).filter((p) => !g.isProofPath(p)));
   const files = guardedSourceFiles({ root, rev, sourceGlobs, exclude, guardGlobs });
   const touched = g.changedLines(root, base, rev, files);
+  const guarded = new Set(files);
   const imported = new Set();
+  // A changed test that, before the change, loaded no guarded source POCP can see (it runs a
+  // command, say): what it covers is unknown, so the sample can't be narrowed. Judged on the
+  // old version only: a line added by the change can't narrow its own check. A new test file
+  // has no old version; its own loads count (a limit: see SPEC §6.2).
+  let blind = false;
+  const textAt = (file) => [g.showFile(root, base, file), fs.existsSync(path.join(dir, file)) ? fs.readFileSync(path.join(dir, file), 'utf8') : null];
+  const loads = (file, text) => withReexports(importedFiles(file, text, known), textAt, known);
   for (const c of changes.filter((x) => x.kind === 'test')) {
+    const before = new Set();
+    let old = false;
     for (const p of new Set([c.path, c.oldPath].filter(Boolean))) {
-      const local = path.join(dir, p);
-      const texts = [g.showFile(root, base, p), fs.existsSync(local) ? fs.readFileSync(local, 'utf8') : null];
-      for (const t of texts) for (const f of importedFiles(p, t, known)) imported.add(f);
+      const [was, now] = textAt(p);
+      if (was) {
+        old = true;
+        for (const f of loads(p, was)) before.add(f);
+      }
+      if (now) for (const f of loads(p, now)) imported.add(f);
     }
+    for (const f of before) imported.add(f);
+    if (old && ![...before].some((f) => guarded.has(f))) blind = true;
   }
   const focus = [];
   let rest = [];
@@ -1319,8 +1367,8 @@ export function mutationPlan({ root, base, rev, dir, changes, sourceGlobs, exclu
       (isFocus ? focus : inScope ? rest : outside).push({ file, site, text, focus: isFocus });
     }
   }
-  const scope = focus.length + rest.length > 0 ? 'change' : 'rule';
-  if (scope === 'rule') rest = outside;
+  const scope = !blind && focus.length + rest.length > 0 ? 'change' : 'rule';
+  if (scope === 'rule') rest = [...rest, ...outside];
   const shuffle = (arr, rand) => {
     for (let i = arr.length - 1; i > 0; i--) {
       const j = Math.floor(rand() * (i + 1));

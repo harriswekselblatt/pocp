@@ -25,8 +25,10 @@ Commits don't wait, and approvals stick (deep mode, `guard.tests: "block"`).
   changed tests load (before or after the edit) or the change itself touches. Before, the sample
   was topped up from every file under the rule, so a test change could be held over a file nobody
   touched. A weakened test that stops importing a file is still checked on that file's bugs.
-  When the changed tests load no guarded file POCP can see, the sample comes from every file, as
-  before.
+  An index file that only passes other files on is followed to those files. When a changed
+  test, as it was before the edit, loaded no guarded file POCP can see (a test that runs a
+  command, for example), the sample comes from every file, as before; adding an import to
+  such a test doesn't narrow it.
 - **The sample follows the test change, not the commit.** In CI and in the deep check, the same
   test change always gets the same planted bugs (amended, rebased or re-run), and any edit to
   those tests gets a new sample. The seed is still in the output.
