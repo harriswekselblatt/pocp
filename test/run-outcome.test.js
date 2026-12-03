@@ -166,6 +166,8 @@ test('a legacy cache entry for an unfinished guard result is never reused', () =
   const dir = guardRepo();
   const first = pocp(dir, ['fix', '--intent', 'stronger test', '--json']);
   const id = first.json.actions.find((a) => a.action === 'open')?.packet;
+  // pocp fix leaves the planted-bug half for after the commit; the whole check is what is cached.
+  assert.equal(pocp(dir, ['prove', id, '--json']).code, 0);
   const files = fs.readdirSync(cacheDir(dir));
   assert.equal(files.length, 1, 'the passing result was cached');
   // Turn it into what older versions cached for a guard that timed out.

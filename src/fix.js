@@ -2,6 +2,7 @@ import * as g from './git.js';
 import * as P from './packets.js';
 import { dontRewrite, UNFINISHED_PROOF } from './remedies.js';
 import { normalizeObligation, obligationDigest } from './obligations.js';
+import { DEEP_PENDING } from './guard-check.js';
 
 const MAX_ROUNDS = 4;
 
@@ -87,11 +88,11 @@ export async function runFix(engine, { intent, test, mode, actor } = {}) {
       let r;
       let usedMode = mode;
       try {
-        r = await engine.prove({ ids: toProve, mode, retryFailed: false });
+        r = await engine.prove({ ids: toProve, mode, retryFailed: false, guardPhase: 'commit' });
       } catch (err) {
         if (mode || err?.code !== 'clean_mode_refused') throw err;
         usedMode = 'snapshot';
-        r = await engine.prove({ ids: toProve, mode: 'snapshot', retryFailed: false });
+        r = await engine.prove({ ids: toProve, mode: 'snapshot', retryFailed: false, guardPhase: 'commit' });
         actions.push({ action: 'note', detail: 'the working folder differs from what is staged, so a snapshot of exactly the staged code was proven' });
       }
       for (const id of toProve) proved.add(`${id}\0${gate.subject}`);
@@ -108,7 +109,8 @@ export async function runFix(engine, { intent, test, mode, actor } = {}) {
         })(),
         checks: r.packets.reduce((n, p) => n + p.runs.length, 0),
         ms: ran.reduce((a, x) => a + (x.duration_ms || 0), 0),
-        failed: r.packets.flatMap((p) => p.runs.filter((x) => x.passed === false || x.failed_before).map((x) => ({
+        // A deep-pending test guard is not a failed check: the deep check runs after the commit.
+        failed: r.packets.flatMap((p) => p.runs.filter((x) => (x.passed === false || x.failed_before) && !x.pending).map((x) => ({
           packet: p.id, obligation: x.obligation, log: x.run_id ? `.proof/runs/${x.run_id}.log` : null, before: Boolean(x.failed_before),
           // Timed out, killed or didn't start: says nothing about the code (a guard's own
           // verdict is judged elsewhere).
@@ -125,7 +127,12 @@ export async function runFix(engine, { intent, test, mode, actor } = {}) {
       for (const p of fresh.packets.filter((x) => (x.evaluation.guard || []).some((gd) => x.evaluation.unattested.includes(gd.id) && gd.status !== 'unproven'))) {
         const d = engine.deferToCi(p.id);
         if (d.length) {
-          actions.push({ action: 'defer', packet: p.id, obligations: d.map((x) => x.obligation) });
+          // Deep-pending results are recorded the same way (the commit goes ahead without a
+          // sign-off), but nothing is handed to a person: the deep check comes first.
+          const pending = new Set((p.evaluation.guard || []).filter((gd) => gd.status === DEEP_PENDING).map((gd) => gd.id));
+          const held = d.map((x) => x.obligation).filter((o) => !pending.has(o));
+          if (held.length) actions.push({ action: 'defer', packet: p.id, obligations: held });
+          if (held.length < d.length) actions.push({ action: 'deep_pending', packet: p.id, obligations: d.map((x) => x.obligation).filter((o) => pending.has(o)) });
           progressed = true;
         }
       }
@@ -190,6 +197,8 @@ export async function runFix(engine, { intent, test, mode, actor } = {}) {
     advice: needsPerson.length ? dontRewrite(needsPerson) : null,
     // Why a person must approve, in the words the pocp status and PR comment use (hold.js).
     ...(gate.hold ? { hold: gate.hold } : {}),
+    // Not a hold: test changes committed as "deep check pending", and where the result shows.
+    ...((gate.warnings || []).some((w) => w.code === 'deep_check_pending') ? { notes: gate.warnings.filter((w) => w.code === 'deep_check_pending').map((w) => w.detail) } : {}),
     gate,
   };
 }
@@ -288,6 +297,8 @@ export function formatFix(r) {
     else if (a.action === 'stage') lines.push(`  did: staged ${a.packets.map((id) => `.proof/packets/${id}.json`).join(', ')}`);
     else if (a.action === 'note') lines.push(`  note: ${a.detail}`);
   }
+  // A test change committed as "deep check pending": said every time, with where to look.
+  for (const n of r.notes || []) lines.push(`  note: ${n}`);
   // Checks an earlier fix handed to CI for this same code: still not proven, still said.
   const shown = new Set(r.actions.flatMap((a) => (a.handed_to_ci || []).map((x) => `${x.packet}\0${x.obligation}`)));
   for (const h of r.gate?.handed_to_ci || []) {

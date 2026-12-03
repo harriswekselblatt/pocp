@@ -42,7 +42,7 @@ export function createProve({ store, activePackets, actor = 'unknown', cleanProb
     });
   }
 
-  async function proveUnlocked({ ids, mode, force = false, only, stage = true, retryFailed = true } = {}) {
+  async function proveUnlocked({ ids, mode, force = false, only, stage = true, retryFailed = true, guardPhase = 'full' } = {}) {
     const cfg = config();
     mode = mode || cfg.run.mode;
     if (!['clean', 'snapshot'].includes(mode)) throw new PocpError(`unknown run mode "${mode}"`);
@@ -101,8 +101,13 @@ export function createProve({ store, activePackets, actor = 'unknown', cleanProb
     // (a timeout, a kill, a failed start) says nothing, so it is always run again.
     async function proveGuard(packet, ob, pr) {
       if (handOff(packet, ob, pr)) return;
+      // The commit phase (`pocp fix`): in block mode with planted bugs on, only the old tests on
+      // the new code run now; the planted-bug half is the deep check's, after the commit. Other
+      // modes need the whole answer at commit (a sign-off rests on it), so they run it all.
+      const phase = guardPhase === 'commit' && stagedGuard().mode === 'block' && ob.mutants > 0 ? 'commit' : 'full';
       const existing = P.currentProof(packet, ob, subject);
-      if (existing && !force && !existing.guard?.unfinished) {
+      // A deep-pending result stands for the commit phase only: a full prove runs the rest.
+      if (existing && !force && !existing.guard?.unfinished && !(existing.guard?.pending && phase === 'full')) {
         pr.runs.push({ obligation: ob.id, skipped: `already checked for this subject (${existing.guard?.verdict || (existing.passed ? 'passed' : 'failed')})`, guard: existing.guard?.verdict });
         return;
       }
@@ -110,7 +115,7 @@ export function createProve({ store, activePackets, actor = 'unknown', cleanProb
       const base = guardInfo.base ? g.git(root, ['rev-parse', '--verify', '--quiet', `${guardInfo.base}^{commit}`], { allowFail: true }) : null;
       const required = (await requiredFor(packet)).merged;
       const inputs = guardInputs(packet, required);
-      const key = `${obligationDigest(ob)}\0${inputs.checks.map(obligationDigest).join(',')}`;
+      const key = `${phase}\0${obligationDigest(ob)}\0${inputs.checks.map(obligationDigest).join(',')}`;
       // The same check on the same code, from another packet or an earlier prove (kept in
       // .proof/runs, never committed and never read by verify): not run again.
       const cacheKey = guardCacheKey(ob, { subject, base, inputs, guardInfo, cfg });
@@ -121,7 +126,7 @@ export function createProve({ store, activePackets, actor = 'unknown', cleanProb
       if (cached) guardRuns.set(key, res);
       if (!res) {
         emit('proof.started', { id: packet.id, obligation: ob.id });
-        res = await guardCheckFor(ob, { packet, required, guardInfo, base, rev: null, cfg, known: knownPass });
+        res = await guardCheckFor(ob, { packet, required, guardInfo, base, rev: null, cfg, known: knownPass, phase });
         ran++;
         guardRuns.set(key, res);
         if (g.subjectHashIndex(root) === subject) writeGuardCache(cacheKey, res);
@@ -153,7 +158,7 @@ export function createProve({ store, activePackets, actor = 'unknown', cleanProb
       }
       P.recordProof(packet, proof, { now: nowFn(), keep: cfg.proofs_kept_per_obligation });
       emit('proof.recorded', { id: packet.id, obligation: ob.id, passed: res.passed, subject });
-      pr.runs.push({ obligation: ob.id, guard: res.verdict, passed: res.passed, summary: res.summary, duration_ms: cached ? 0 : res.duration_ms, ...(cached ? { cached: true } : {}) });
+      pr.runs.push({ obligation: ob.id, guard: res.verdict, passed: res.passed, summary: res.summary, duration_ms: cached ? 0 : res.duration_ms, ...(cached ? { cached: true } : {}), ...(res.pending ? { pending: true } : {}) });
     }
 
     // A check that already passed on this exact code (this prove, or a proof in any packet).
