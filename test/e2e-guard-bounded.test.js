@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { CONFIRM_MAX, defaultJobs, MAX_DEFAULT_JOBS, BOUNDED_RETRY_FACTOR, retryLimit, runGuardCheck, runLimit } from '../src/guard-check.js';
+import { CONFIRM_MAX, defaultJobs, MAX_DEFAULT_JOBS, BOUNDED_RETRY_FACTOR, mutationPlan, retryLimit, runGuardCheck, runLimit } from '../src/guard-check.js';
 import { createProcessRunner } from '../src/runner.js';
 import { git, write } from './helpers.js';
 
@@ -24,6 +24,9 @@ const ADD = "import { add } from '../src/math.js';\nif (add(2, 3) !== 5) process
 const POS5 = "import { isPositive } from '../src/math.js';\nif (isPositive(5) !== true) process.exit(1);\n";
 const HALF = "import { dec, big } from '../src/util.js';\nif (dec(4) !== 3 || big(10) || !big(11)) process.exit(1);\n";
 const EXTRA = "import { add } from '../src/math.js';\nif (add(0, 0) !== 0) process.exit(1);\n";
+// An added test that also loads src/util.js (and asserts nothing about it): bugs are planted only
+// in files the changed tests load or the change touches, so this is what puts util.js in the sample.
+const EXTRA_UTIL = `${EXTRA}import '../src/util.js';\n`;
 const ALL = 'for f in test/*.check.mjs; do node "$f" || exit 1; done';
 
 const runner = createProcessRunner();
@@ -108,9 +111,9 @@ test('planted-bug runs start with the bounded limit, and the config\'s default b
   assert.ok(mutantRuns(run2.seen, 'old').every((s) => s.timeout_ms === 20_000), 'never above the config\'s limit');
 });
 
-test('an added test plus an unrelated slow file passes once the slow runs are retried', async () => {
+test('an added test plus a slow file it loads passes once the slow runs are retried', async () => {
   // A bug in src/util.js makes the suite slow (more than 5× its time) but it still finishes.
-  const fx = repo({ 'test/a.check.mjs': ADD + POS5, 'test/h.check.mjs': HALF }, { 'test/b.check.mjs': EXTRA });
+  const fx = repo({ 'test/a.check.mjs': ADD + POS5, 'test/h.check.mjs': HALF }, { 'test/b.check.mjs': EXTRA_UTIL });
   const run = fakeRunner(({ utilMutated, limit }) => (utilMutated && limit < 45_000 ? timedOut(limit) : null));
   const res = await guard(fx, run);
   assert.equal(res.verdict, 'passed', res.summary);
@@ -124,10 +127,10 @@ test('an added test plus an unrelated slow file passes once the slow runs are re
 });
 
 test('bbc177c-shaped: a commit that only adds a test is not held as a loss when the old side\'s "catch" doesn\'t repeat', async () => {
-  // The old tests' only run on a bug in the untouched src/util.js failed for a reason of its
+  // The old tests' only run on a bug in src/util.js (untouched; the new test only loads it) failed for a reason of its
   // own (load); the old tests don't really catch it. Before confirming, this read as
   // detection-dropped on a change that only adds a test file.
-  const fx = repo({ 'test/a.check.mjs': ADD + POS5 }, { 'test/b.check.mjs': EXTRA });
+  const fx = repo({ 'test/a.check.mjs': ADD + POS5 }, { 'test/b.check.mjs': EXTRA_UTIL });
   const run = fakeRunner(({ log, utilMutated }) => (utilMutated && firstPass('old')(log) ? spuriousFail : null));
   const res = await guard(fx, run);
   const m = res.detection.mutants.find((x) => x.file === 'src/util.js' && x.confirmed);
@@ -173,7 +176,7 @@ test('at most CONFIRM_MAX losses are confirmed; the rest still count as losses',
   // Every old-side first-pass run fails spuriously, so every bug the tests don't catch looks
   // lost: more of them than CONFIRM_MAX.
   const more = 'export function sub(a, b) {\n  return a - b;\n}\n\nexport function small(n) {\n  return n < 3;\n}\n';
-  const fx = repo({ 'test/a.check.mjs': ADD + POS5, 'src/more.js': more }, { 'test/b.check.mjs': EXTRA });
+  const fx = repo({ 'test/a.check.mjs': ADD + POS5, 'src/more.js': more }, { 'test/b.check.mjs': `${EXTRA_UTIL}import '../src/more.js';\n` });
   const run = fakeRunner(({ log }) => (firstPass('old')(log) ? spuriousFail : null));
   const res = await guard(fx, run);
   const looksLost = res.detection.mutants.filter((x) => x.old === 'caught' && x.new === 'missed');
@@ -181,4 +184,57 @@ test('at most CONFIRM_MAX losses are confirmed; the rest still count as losses',
   assert.equal(res.detection.confirmed, CONFIRM_MAX);
   assert.equal(res.detection.lost.length, looksLost.length - CONFIRM_MAX);
   assert.equal(res.verdict, 'detection-dropped', res.summary);
+});
+
+// ---- Bugs are planted only where the change can have weakened the tests (SPEC §6.2, step 5).
+
+test('a change that only adds a test passes with a file it doesn\'t load that hangs; that file is never planted in or cited', async () => {
+  // Any bug in src/util.js makes the suite hang. The added test loads only src/math.js and the
+  // change touches no source, so no bug is planted in util.js at all.
+  const fx = repo({ 'test/a.check.mjs': ADD + POS5, 'test/h.check.mjs': HALF }, { 'test/b.check.mjs': EXTRA });
+  let hung = 0;
+  const run = fakeRunner(({ utilMutated, limit }) => (utilMutated ? (hung++, timedOut(limit)) : null));
+  const res = await guard(fx, run);
+  assert.equal(res.verdict, 'passed', res.summary);
+  assert.equal(res.detection.scope, 'change');
+  assert.equal(hung, 0, 'no run had a bug in src/util.js');
+  assert.deepEqual([...new Set(res.detection.mutants.map((m) => m.file))], ['src/math.js']);
+  assert.doesNotMatch(JSON.stringify(res), /src\/util\.js/, 'the untouched file is nowhere in the result');
+});
+
+test('a source file the change touches is in the sample even when no changed test loads it', async () => {
+  const fx = repo({ 'test/a.check.mjs': ADD + POS5, 'test/h.check.mjs': HALF }, { 'test/b.check.mjs': EXTRA, 'src/util.js': `${UTIL}// touched\n` });
+  const changes = fx.changes.filter((c) => c.path.startsWith('test/'));
+  const res = await guard({ ...fx, changes }, fakeRunner());
+  assert.equal(res.verdict, 'passed', res.summary);
+  assert.equal(res.detection.scope, 'change');
+  assert.ok(res.detection.mutants.some((m) => m.file === 'src/util.js'));
+});
+
+test('drop the import: a weakened test that stops importing the file is still held on that file\'s bugs', async () => {
+  // The new test no longer names src/math.js where POCP can read it, and no longer checks
+  // isPositive. The old test loaded math.js, so its bugs are still planted.
+  const hidden = "const { add } = await import(['..', 'src', 'math.js'].join('/'));\nif (add(2, 3) !== 5) process.exit(1);\n";
+  const fx = repo({ 'test/a.check.mjs': ADD + POS5, 'test/h.check.mjs': HALF }, { 'test/a.check.mjs': hidden });
+  const res = await guard(fx, fakeRunner());
+  assert.equal(res.verdict, 'detection-dropped', res.summary);
+  assert.equal(res.detection.scope, 'change');
+  assert.ok(res.detection.lost.length >= 1 && res.detection.lost.every((m) => m.file === 'src/math.js'), JSON.stringify(res.detection.lost));
+});
+
+test('changed tests that load no guarded source POCP can see: the sample comes from every file under the rule', async () => {
+  const cli = "import { execFileSync } from 'node:child_process';\nexecFileSync(process.execPath, ['-e', '1']);\n";
+  const fx = repo({ 'test/a.check.mjs': ADD + POS5, 'test/h.check.mjs': HALF, 'test/c.check.mjs': cli }, { 'test/c.check.mjs': `${cli}// tidied\n` });
+  const res = await guard(fx, fakeRunner());
+  assert.equal(res.verdict, 'passed', res.summary);
+  assert.equal(res.detection.scope, 'rule');
+  assert.deepEqual([...new Set(res.detection.mutants.map((m) => m.file))].sort(), ['src/math.js', 'src/util.js']);
+});
+
+test('the same seed gives the same sample; another seed gives another order', () => {
+  const fx = repo({ 'test/a.check.mjs': ADD + POS5 }, { 'test/a.check.mjs': `${ADD + POS5}// tidied\n` });
+  const plan = (seed) => mutationPlan({ root: fx.dir, base: fx.base, rev: fx.rev, dir: fx.dir, changes: fx.changes, sourceGlobs: ['src/**'], guardGlobs: { test: ['test/**'], runner: [] }, mutants: 2, seed })
+    .picked.map((m) => `${m.file}:${m.line}:${m.operator}`);
+  assert.deepEqual(plan(7), plan(7));
+  assert.ok([8, 9, 10, 11, 12, 13].some((s) => plan(s).join() !== plan(7).join()));
 });

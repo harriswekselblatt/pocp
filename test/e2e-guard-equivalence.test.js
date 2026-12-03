@@ -91,7 +91,11 @@ function normalize(x) {
     const out = {};
     // `confirmed`: 1.6's confirming of lost-looking bugs, run again alone, only adds evidence:
     // on these deterministic fixtures every loss repeats, so the verdicts are the same.
-    for (const k of Object.keys(x).sort()) if (k !== 'duration_ms' && k !== 'timings' && k !== 'confirmed') out[k] = normalize(x[k]);
+    // `detection.scope`: 1.6 names where the sample came from ("change" or "rule"). On these
+    // fixtures every guarded file is loaded by the changed tests, so the sample itself (sites,
+    // mutants, outcomes, all compared) is the same; only `old_tests.scope` existed before.
+    const isSampleScope = (k) => k === 'scope' && 'budget' in x;
+    for (const k of Object.keys(x).sort()) if (k !== 'duration_ms' && k !== 'timings' && k !== 'confirmed' && !isSampleScope(k)) out[k] = normalize(x[k]);
     return out;
   }
   return x;

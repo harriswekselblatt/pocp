@@ -79,8 +79,9 @@ export const DEEP_PENDING = 'deep-pending';
  * 1. Old tests on the new code. In a copy of the new code, the changed test files and runner
  *    config are put back as they were at `base`, and the checks run. A failure means the
  *    change altered behavior the old tests pinned down: that needs a person.
- * 2. Detection can't drop. Small seeded mutants are planted in guarded source (lines this
- *    change touched and files the changed tests import come first). Every mutant the old
+ * 2. Detection can't drop. Small seeded mutants are planted in guarded source the changed
+ *    tests load or the change touches (see mutationPlan; lines this change touched and files
+ *    the changed tests import come first). Every mutant the old
  *    tests catch, the new tests must catch too. Only a check that ran to the end and failed
  *    catches a mutant; one that timed out or didn't finish normally leaves it not measured
  *    (see `killedIn` and the verdict below).
@@ -766,7 +767,7 @@ async function guardOnce({
     }
     // Part 2: the same seeded sample was planted on both sides (above).
     if (planError) throw planError;
-    Object.assign(result.detection, { sites: plan.sites, focus_sites: plan.focusSites, files: plan.files.length });
+    Object.assign(result.detection, { scope: plan.scope, sites: plan.sites, focus_sites: plan.focusSites, files: plan.files.length });
     if (!plan.picked.length && changes.length && changes.every((c) => c.data)) {
       result.detection.result = 'off';
       return finish('passed', 'the old tests, with the old data they read, pass on the new code, and only data the tests read changed');
@@ -1280,8 +1281,15 @@ export function importedFiles(testPath, text, known) {
 }
 
 /**
- * The seeded sample, both sides use it. Sites on lines this change touched in guarded
- * source, and in files the changed tests import, come first; the rest tops up the budget.
+ * The seeded sample, both sides use it. Bugs are planted only where this change can have
+ * weakened the tests: in guarded source the changed tests load (their old or their new version:
+ * a test that stops importing a file must still catch that file's bugs), and in guarded source
+ * the change itself touches. Lines the change touched and the loaded files come first; other
+ * lines of touched files top up the budget. A file neither loaded nor touched is left alone:
+ * a bug there says nothing about this change, and was how untouched files got cited.
+ * Only when that leaves nothing to plant (the tests load no guarded source POCP can see, such
+ * as tests that run a command) is the sample drawn from every file under the rule (`scope`
+ * "rule" instead of "change").
  */
 export function mutationPlan({ root, base, rev, dir, changes, sourceGlobs, exclude, guardGlobs, mutants, seed }) {
   const known = new Set(treeFiles(root, rev).filter((p) => !g.isProofPath(p)));
@@ -1296,7 +1304,8 @@ export function mutationPlan({ root, base, rev, dir, changes, sourceGlobs, exclu
     }
   }
   const focus = [];
-  const rest = [];
+  let rest = [];
+  const outside = [];
   for (const file of files) {
     let text;
     try {
@@ -1304,11 +1313,14 @@ export function mutationPlan({ root, base, rev, dir, changes, sourceGlobs, exclu
     } catch {
       continue;
     }
+    const inScope = imported.has(file) || touched.has(file);
     for (const site of mutationSites(text, file)) {
       const isFocus = imported.has(file) || Boolean(touched.get(file)?.has(site.line));
-      (isFocus ? focus : rest).push({ file, site, text, focus: isFocus });
+      (isFocus ? focus : inScope ? rest : outside).push({ file, site, text, focus: isFocus });
     }
   }
+  const scope = focus.length + rest.length > 0 ? 'change' : 'rule';
+  if (scope === 'rule') rest = outside;
   const shuffle = (arr, rand) => {
     for (let i = arr.length - 1; i > 0; i--) {
       const j = Math.floor(rand() * (i + 1));
@@ -1330,7 +1342,7 @@ export function mutationPlan({ root, base, rev, dir, changes, sourceGlobs, exclu
       mutatedText,
     };
   });
-  return { files, sites: focus.length + rest.length, focusSites: focus.length, picked };
+  return { files, scope, sites: focus.length + rest.length, focusSites: focus.length, picked };
 }
 
 /** One argument for `sh -c`: safe characters as they are, anything else single-quoted. */
