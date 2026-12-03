@@ -26,7 +26,7 @@ function recordedLocalPass({ failingRequiredCheck = false } = {}) {
   const file = `.proof/packets/${id}.json`;
   const packet = JSON.parse(read(dir, file));
   // Model a previously passing local sample, as can legitimately happen when CI uses
-  // its independent range-derived seed. Local proof records are untrusted in CI.
+  // its independent seed (derived from the test change). Local proof records are untrusted in CI.
   for (const proof of packet.proofs) {
     proof.passed = true;
     delete proof.deferred;

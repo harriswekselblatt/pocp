@@ -21,6 +21,15 @@ Commits don't wait, and approvals stick (deep mode, `guard.tests: "block"`).
   commits don't ask again; editing those tests again does. It needs a terminal and refuses under
   a coding agent. A held test change now names `pocp approve` as its one command (before: a
   `pocp verify … --accept-test-change=…` line). `pocp approve owner/repo#n` is unchanged.
+- **Fewer false alarms: planted bugs stay near the change.** Bugs are planted only in files the
+  changed tests load (before or after the edit) or the change itself touches. Before, the sample
+  was topped up from every file under the rule, so a test change could be held over a file nobody
+  touched. A weakened test that stops importing a file is still checked on that file's bugs.
+  When the changed tests load no guarded file POCP can see, the sample comes from every file, as
+  before.
+- **The sample follows the test change, not the commit.** In CI and in the deep check, the same
+  test change always gets the same planted bugs (amended, rebased or re-run), and any edit to
+  those tests gets a new sample. The seed is still in the output.
 - Saved results and approvals are files in the repository's git folder (shared by worktrees,
   never committed). They are only as trustworthy as the machine: see "Local mode" in
   docs/THREAT-MODEL.md.

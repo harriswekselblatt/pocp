@@ -423,14 +423,21 @@ runnable obligations. Every run below is in its own fresh copy of the code.
    error, exit 126 or 127), the result is `inconclusive`. In every case, only a person can
    accept it.
 2. **Detection can't drop.** Small mutants (§11.2's operators) are planted in source files
-   guarded by those checks' requirements, never in tests or runner config. Sites on lines
-   the change touched, and in files the changed tests reach, come first; other guarded sites
-   fill the rest of the budget (`guard.mutants`, default 10). A test reaches a file by a
+   guarded by those checks' requirements, never in tests or runner config, and only where
+   this change can have weakened the tests: in files the changed tests reach (in their old
+   version or their new one, so a test that stops importing a file is still checked on that
+   file's bugs) and in files the change itself touches. Sites on lines the change touched,
+   and in the files the changed tests reach, come first; other sites of touched files fill
+   the rest of the budget (`guard.mutants`, default 10). A file the change neither reaches
+   nor touches gets no planted bug. Only when that leaves no site at all (tests that reach
+   no guarded file POCP can see, such as tests that run a command) is the sample drawn from
+   every guarded file (`detection.scope` is `"rule"` instead of `"change"`). A weakening
+   that matters only in a file outside that set isn't sampled. A test reaches a file by a
    relative import or path, a module or class name matched as a path ending (Python, Go,
    Rust, Java/Kotlin, C#, PHP, Ruby), the same package (Go, Java/Kotlin), or the naming habit
    (`test_calc.py`, `calc_test.go`, `CalcTests.cs` → `calc`/`Calc`). The sample is drawn with
-   `guard.seed` (default 1), so the same code always gets the same sample (in CI, a seed derived
-   from it and the range; see *The seed in CI*). Each mutant runs
+   `guard.seed` (default 1), so the same code always gets the same sample (in CI and in the
+   deep check on a commit, a seed derived from it and the test change; see *The seed in CI*). Each mutant runs
    with the old tests (checks fastest first, stopping at the first that catches it); each
    mutant the old tests catch then runs with the new tests. Every mutant the old tests catch,
    the new tests must catch too (which implies they catch at least as many). Otherwise the
@@ -589,16 +596,20 @@ assertion caught" (no test changed, so no guard), or hide either in a merge comm
 that fails where the packet claimed a pass is `rerun_failed`.
 
 **The seed in CI.** For checks that judge a pull request (the net change, or the single
-commit of a one-commit range), verify doesn't use `guard.seed` as is: it derives the seed
-from `guard.seed`, the merge base and the head (the first 8 hex digits of
-`sha256("pocp-guard-seed\0<seed>\0<base>\0<head>")`, masked to 31 bits). A sample fixed in advance (`guard.seed` alone) lets an agent looping locally
-learn exactly which mutants it must keep catching; the derived seed is not the one `prove`
-used, and it changes with every new head. It is still a pure function of the range, so a
-verify re-run on the same range draws the same sample, and the seed is recorded (`net.seed`,
-`detection.seed`, and in the re-run's name). It is not secret: an author who knows the base
-can compute it for a candidate head, and could try heads until the sample misses what the
-change weakened, paying a full guard run per try. Part 1 (old tests on the new code) doesn't
-depend on the seed at all.
+commit of a one-commit range), and for the deep check on a commit already made, verify doesn't
+use `guard.seed` as is: it derives the seed from `guard.seed` and the content of the test
+change, which is the guarded files that changed, each with its blob id before and after
+(the first 8 hex digits of `sha256("pocp-guard-seed-v2\0<seed>\0<change id>")`, masked to 31
+bits; the change id is the one a local approval is saved under). A sample fixed in advance
+(`guard.seed` alone) lets an agent looping locally learn exactly which mutants it must keep
+catching; the derived seed is not the one `prove` used, and it changes with every edit to the
+changed tests. It doesn't depend on commit ids: the same test change draws the same sample
+however often it is committed, amended, rebased or re-run, and the seed is recorded
+(`net.seed`, `detection.seed`, the deep record's `seed`, and in the re-run's name). It is not
+secret: an author can compute it for a candidate edit, and could edit the tests again until
+the sample misses what the change weakened, paying a full guard run per try. That only helps
+when the files in the sample's scope have more sites than the budget; with fewer, every
+sample is all of them. Part 1 (old tests on the new code) doesn't depend on the seed at all.
 
 Packets made before this check carry a free-text `manual` sign-off instead. `verify` still
 accepts it for those commits, as an attestation, and says so.

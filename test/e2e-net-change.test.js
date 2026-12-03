@@ -137,10 +137,16 @@ test('an honest multi-commit pull request that changes code and adds tests still
   assert.equal(v.json.net.ok, true);
   const m = v.json.net.test_guard.mechanical[0];
   assert.equal(m.verdict, 'passed', m.summary);
-  // The seed is derived from the range, recorded, and the same on every run of this verify.
+  // The seed is derived from the test change's content, recorded, and the same on every run.
   assert.equal(typeof v.json.net.seed, 'number');
   assert.equal(m.result.detection.seed, v.json.net.seed);
   assert.equal(verifyRange(dir, base).json.net.seed, v.json.net.seed);
+  // Any edit to the tests is a new test change: a new sample.
+  write(dir, 'test/math.test.js', read(dir, 'test/math.test.js').replace("console.log('ok');", "check(add(1, 0) === 1, 'add one');\nconsole.log('ok');"));
+  fixAndCommit(dir, 'another add test');
+  const edited = verifyRange(dir, base);
+  assert.equal(edited.code, 0, edited.stdout);
+  assert.notEqual(edited.json.net.seed, v.json.net.seed);
 });
 
 test('in block mode a multi-commit test change needs this verify\'s own re-run (fails closed without it)', () => {
@@ -188,7 +194,7 @@ test('an honest merge from main still verifies, and only the branch\'s own chang
   assert.equal(v2.json.net.base, mainTip);
 });
 
-test('a single commit on the base is judged once, with the range-derived seed', () => {
+test('a single commit on the base is judged once, with a seed derived from the test change\'s content', () => {
   const { dir, base } = baseRepo();
   write(dir, 'test/math.test.js', read(dir, 'test/math.test.js').replace("console.log('ok');", "check(add(0, 0) === 0, 'add zero');\nconsole.log('ok');"));
   fixAndCommit(dir, 'more tests');
@@ -199,6 +205,16 @@ test('a single commit on the base is judged once, with the range-derived seed', 
   assert.ok(guard, JSON.stringify(v.json.commits[0].reruns));
   assert.match(guard.run, /seed \d+/);
   assert.equal(guard.status, 'passed', guard.summary);
+
+  // The sample follows the content of the test change, not the commit ids: the same change
+  // committed again (another commit id) gets the same seed.
+  const seedOf = (out) => out.json.commits[0].reruns.find((r) => r.kind === 'guard').run.match(/seed (\d+)/)[1];
+  const before = git(dir, 'rev-parse', 'HEAD');
+  git(dir, ...noHooks, 'commit', '-q', '--amend', '--no-edit', '--date', '2001-01-01T00:00:00Z');
+  assert.notEqual(git(dir, 'rev-parse', 'HEAD'), before);
+  const again = verifyRange(dir, base);
+  assert.equal(again.code, 0, again.stdout);
+  assert.equal(seedOf(again), seedOf(v));
 });
 
 test('a merge at the head that edits CI definitions or loosens policy is reported', () => {

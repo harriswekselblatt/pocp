@@ -54,6 +54,7 @@ test('an honest test change: the deep check applies, runs, and passes', async ()
   assert.equal(rec.key, info.key);
   assert.equal(rec.change_id, info.change_id);
   assert.equal(rec.commit, commit);
+  assert.equal(rec.seed, info.seed, 'the sample\'s seed is in the record');
 });
 
 test('a weakened test committed as pending: the deep check finds it', async () => {
@@ -92,7 +93,7 @@ test('no check for a commit without a test change or on the first commit; fast m
   assert.equal(rec.unfinished, false);
 });
 
-test('names are by content: a reworded commit keeps them, another edit of the tests gets new ones', () => {
+test('names and the sample are by content: a reworded commit keeps them, another edit of the tests gets new ones', () => {
   const dir = guardedRepo();
   write(dir, 'test/math.check.mjs', HONEST);
   commitWithFix(dir, 'one more assertion');
@@ -103,6 +104,8 @@ test('names are by content: a reworded commit keeps them, another edit of the te
   assert.notEqual(reworded.commit, first.commit);
   assert.equal(reworded.key, first.key, 'same code before and after: the saved result still applies');
   assert.equal(reworded.change_id, first.change_id, 'same test change: an approval still applies');
+  assert.equal(typeof first.seed, 'number');
+  assert.equal(reworded.seed, first.seed, 'same test change: the same planted-bug sample');
 
   // A later commit that doesn't touch the tests has no test change of its own.
   write(dir, 'README.md', '# sample\n\nmore\n');
@@ -118,6 +121,7 @@ test('names are by content: a reworded commit keeps them, another edit of the te
   const again = createPocp({ cwd: dir }).deepInfo('HEAD');
   assert.equal(again.applies, true);
   assert.notEqual(again.change_id, first.change_id);
+  assert.notEqual(again.seed, first.seed, 'an edited test gets a new sample');
   assert.notEqual(again.key, first.key);
 });
 

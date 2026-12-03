@@ -8,26 +8,26 @@ import { detectTestChanges, effectiveGuardGlobs, guardBudget } from '../guard.js
 import { matchGlob } from '../glob.js';
 import { requirementCommands } from '../test-setup.js';
 import { heldResult } from './verify.js';
+import { changeId, contentGuardSeed } from '../change-id.js';
 
 const blobAt = (root, rev, file) => g.git(root, ['rev-parse', '--verify', '--quiet', `${rev}:${file}`], { allowFail: true }) || '-';
 const parentsOf = (root, commit) => (g.git(root, ['rev-list', '--parents', '-n', '1', commit]) || '').split(/\s+/).filter(Boolean).slice(1);
 
-/** The id of a test change: the guarded files with their content before and after. Nothing else. */
-export function changeId(root, { before, after, files }) {
-  return sha256Hex(JSON.stringify(['pocp-test-change-v1', [...files].sort().map((f) => [f, blobAt(root, before, f), blobAt(root, after, f)])]));
-}
+export { changeId };
 
 /** Deep checks for one engine, given the policy reader and the (isolated) single-commit verify. */
 export function createDeep({ root, VERSION, policyInForce, verify }) {
   /**
    * What the deep check has to say about `rev`:
-   * { commit, parent, applies, files, mode, mutants, key, change_id, merge? }.
+   * { commit, parent, applies, files, mode, mutants, key, change_id, seed, merge? }.
    * - applies: the commit changed existing tests or test setup and the guard mode in force is
    *   "block". Otherwise nothing is pending for it. In fast mode (no planted bugs) the check is
    *   the fast one, which sends nearly every test change to a person: the same gate and the
    *   same sticky approval apply.
    * - key: names the deep result. It covers everything that decides the result: the code
    *   before and after (tests included) and the policy files on both sides.
+   * - seed: picks the planted-bug sample. Like change_id it follows only the test change (and
+   *   guard.seed), so the same change always gets the same sample and an edited test a new one.
    * - change_id: names a person's approval. It covers only the test change itself, so later
    *   commits don't reopen an approval and editing those tests again does.
    * A merge commit is judged on what it changed itself (files that differ from every parent):
@@ -54,7 +54,8 @@ export function createDeep({ root, VERSION, policyInForce, verify }) {
     if (!files.length) return { commit, parent, applies, files, mode: guard.mode, mutants };
     const policy = ['.proof/rules.json', '.proof/config.json'].flatMap((f) => [blobAt(root, parent, f), blobAt(root, commit, f)]);
     const key = sha256Hex(JSON.stringify(['pocp-deep-v1', g.subjectHashRev(root, parent), g.subjectHashRev(root, commit), policy, mutants]));
-    return { commit, parent, applies, files, mode: guard.mode, mutants, key, change_id: changeId(root, { before: parent, after: commit, files }) };
+    const change = { before: parent, after: commit, files };
+    return { commit, parent, applies, files, mode: guard.mode, mutants, key, change_id: changeId(root, change), seed: contentGuardSeed(root, guardBudget(pol.cfgAt).seed, change) };
   }
 
   /**
@@ -68,7 +69,9 @@ export function createDeep({ root, VERSION, policyInForce, verify }) {
     const info = deepInfo(rev);
     if (!info.applies || info.merge) return null;
     const started = Date.now();
-    const out = await verify(info.commit, { rerun: false, guardRerun: 'all', rulesGuardFallback: true, jobs });
+    // The sample follows the test change's content (info.seed), so checking the same change
+    // again plants the same bugs and an edited test gets new ones.
+    const out = await verify(info.commit, { rerun: false, guardRerun: 'all', rulesGuardFallback: true, guardSeed: info.seed, jobs });
     const held = out.findings.filter((f) => f.code === 'test_change' || f.code === 'test_inconclusive');
     const mechanical = out.test_guard?.mechanical || [];
     const worst = heldResult(mechanical);
@@ -85,6 +88,7 @@ export function createDeep({ root, VERSION, policyInForce, verify }) {
       verdict: passed ? 'passed' : worst?.verdict || 'inconclusive',
       summary: passed ? (mechanical.find((m) => m.passed)?.summary || 'the test change passed the deep check') : (worst?.summary || held[0].detail),
       mutants: info.mutants,
+      seed: info.seed,
       duration_ms: Date.now() - started,
       at: now(),
       version: VERSION,

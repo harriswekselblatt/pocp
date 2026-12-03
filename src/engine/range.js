@@ -2,13 +2,13 @@
 // then the net change (every commit and merge as one change), judged like a commit, with the
 // test guard run on the whole pull request.
 import * as g from '../git.js';
-import { sha256Hex } from '../hash.js';
 import { isGuard, isRunnable } from '../obligations.js';
 import { evaluateTriggers, requirementsFor } from '../rules.js';
 import * as P from '../packets.js';
 import { detectTestChanges, guardBudget, isLegacyGuardObligation } from '../guard.js';
 import { requirementCommands } from '../test-setup.js';
 import { allSettled } from '../guard-check.js';
+import { contentGuardSeed } from '../change-id.js';
 import { policyChange, policyFilesTouched } from '../policy.js';
 import { createRunMemo, PocpError, protectedApprovalFiles, protectedChangeText } from './shared.js';
 import { handoffNotRunText, handoffsNotRun } from '../handoff.js';
@@ -19,15 +19,6 @@ import { obligationDigest } from '../obligations.js';
  * finding helpers it builds on; `opts` is the engine's options object (for its policy host).
  */
 export function createRange({ opts, root, emit, hostName, hostRequirements, hostTriggers, guardCheckFor, verify, policyAt, policyInForce, notEnrolled, readRulesAt, reportPolicy, findingSink, readUncoveredExceptions, applyUncoveredExceptions, acceptedText, changedCiFiles, checkRequiredCi, applyRerunEvidence, rerunAt, rerunRequiredCi }) {
-  /**
-   * The guard's mutant sample seed for a check CI runs over a range: derived from the policy's
-   * seed and the two revisions compared, so it is fixed for a given pull request (verify is
-   * reproducible, and the seed is in the output) but differs from the seed a local `prove` uses.
-   */
-  function rangeGuardSeed(configSeed, oldRev, newRev) {
-    return Number.parseInt(sha256Hex(`pocp-guard-seed\0${configSeed}\0${oldRev}\0${newRev}`).slice(0, 8), 16) & 0x7fffffff;
-  }
-
   /**
    * A commit object with the tip's tree and the net base as its only parent: the whole range
    * as one change, merges included. Written to the object store only (no ref points to it), with
@@ -87,7 +78,6 @@ export function createRange({ opts, root, emit, hostName, hostRequirements, host
     // One plain commit on the base: its own check is the net change's check, so it isn't run twice.
     const single = merges.length === 0 && commits.length === 1 && tip === lastCommit && netBase
       && g.parentOf(root, lastCommit) === netBase;
-    const seed = netBase && pol ? rangeGuardSeed(guardBudget(pol.cfgAt).seed, netBase, tip) : undefined;
 
     // The net change's commit is written before any code under review runs: verify trusts the
     // object store as it was then (git.js watches it from the start of isolation).
@@ -115,7 +105,7 @@ export function createRange({ opts, root, emit, hostName, hostRequirements, host
         // A one-commit range's tip is that commit: its re-run starts alongside the commit's guard.
         const alongside = single && rerun ? ({ packets, signed, handed }) => startTipRerun(tipPackets([{ packetData: packets, handedToCi: handed }], null), signed, handed) : null;
         // handoffRerun: checks a commit handed to CI are run once, at the tip, like every check.
-        results.push(await verify(c, { ...options, uncoveredExceptions, policyFrom, rerun: false, handoffRerun: Boolean(options.rerun), guardRerun: synth ? false : (options.rerun || false), testGuardOnNet: Boolean(synth), rulesGuardFallback: single, checkRequiredCiHere: false, ownLoosenings: Boolean(netBase) && c !== tip, guardSeed: single ? seed : undefined, memo, alongside }));
+        results.push(await verify(c, { ...options, uncoveredExceptions, policyFrom, rerun: false, handoffRerun: Boolean(options.rerun), guardRerun: synth ? false : (options.rerun || false), testGuardOnNet: Boolean(synth), rulesGuardFallback: single, checkRequiredCiHere: false, ownLoosenings: Boolean(netBase) && c !== tip, guardSeed: single ? 'content' : undefined, memo, alongside }));
       }
     } catch (err) {
       if (tipRerun) await tipRerun.done; // never leave a re-run running in folders being removed
@@ -131,6 +121,11 @@ export function createRange({ opts, root, emit, hostName, hostRequirements, host
     let net = null;
     if (synth) net = await prepareNetChange({ tip, netBase, synth, pol, options });
     else if (!netBase && commits.length + merges.length > 1) result.notes = [`no range base, so the range's net change was not judged as one change`];
+    // The planted-bug sample for the net change follows the content of its test change (the
+    // guarded files at the net base and at the tip), not the two commit ids: the same change
+    // gets the same sample on every run, rebased or not, and any edit to the tests gets a new
+    // one. The seed is in the output.
+    const seed = net ? contentGuardSeed(root, guardBudget(pol.cfgAt).seed, { before: netBase, after: tip, files: net.guard.files }) : undefined;
 
     const headResult = tip === lastCommit ? results[results.length - 1] : null;
     // A signature covers the commit it was made on; when the tip is a merge, none covers the tip.
