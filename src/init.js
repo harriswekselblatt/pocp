@@ -56,6 +56,8 @@ export function hookBodies(known = SELF_BIN) {
     'pre-commit': `${RUNNER}\npocp_missing() { echo "${NOT_FOUND}; this commit can't be checked, so it is blocked. To commit without the check once: git commit --no-verify (pocp verify still flags it)" >&2; return 1; }\nexport POCP_GATE_SOURCE=hook\npocp_run gate || exit $?`,
     'prepare-commit-msg': `${RUNNER}\npocp_missing() { echo "${NOT_FOUND}; warning: committing without proof trailers. pocp verify will flag this commit if it needed proof" >&2; return 0; }\ncase "$2" in merge|squash) ;; *) pocp_run trailer "$1" "$2" || exit $? ;; esac`,
     'post-commit': `${RUNNER}\npocp_missing() { echo "${NOT_FOUND}; warning: this commit's landing was not recorded" >&2; return 0; }\npocp_run land --quiet || true\n# The deep check of a test change runs after the commit, in the background (pocp deep).\npocp_run deep enqueue --quiet 2>/dev/null || true`,
+    // The gate the deep check moved to (src/ship.js). It fails closed, like pre-commit.
+    'pre-push': `${RUNNER}\npocp_missing() { echo "${NOT_FOUND}; this push can't be checked, so it is blocked. To push without the check once: git push --no-verify" >&2; return 1; }\npocp_run ship --hook "$1" || exit $?`,
   };
 }
 export const HOOKS = hookBodies();
@@ -462,7 +464,15 @@ export function hooksHealth(cwd) {
   }
   const installed = Object.values(hooks).some((v) => v !== 'missing' && v !== 'no pocp block');
   if (installed) {
+    // pre-push is the gate only in local mode (with CI, CI is): elsewhere, and in setups made
+    // before it existed, a missing one is not a problem. "pocp hooks install" adds it.
+    let localMode = false;
+    try { localMode = JSON.parse(fs.readFileSync(path.join(root, PROOF_DIR, 'config.json'), 'utf8')).ci?.mode === 'local'; } catch { /* no config: not local mode */ }
     for (const [name, st] of Object.entries(hooks)) {
+      if (name === 'pre-push' && st === 'missing') {
+        if (localMode && managedBy !== 'pre-commit') problems.push('pre-push: missing, so a push is not checked (run "pocp hooks install")');
+        continue;
+      }
       if (st === 'missing' && managedBy === 'pre-commit') problems.push(`${name}: missing (add ${name} to default_install_hook_types in .pre-commit-config.yaml, then run pre-commit install)`);
       else if ((st === 'missing' || st === 'no pocp block') && !problems.some((p) => p.startsWith(`${name}:`))) problems.push(`${name}: ${st}`);
     }

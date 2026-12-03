@@ -189,8 +189,9 @@ export function markShipped(root, branch, commit) {
 }
 
 /**
- * The commits on HEAD that nothing shows were shipped: not on the branch's upstream, not on the
- * base branch (unless HEAD is that branch), and after the last commit `pocp ship` passed here.
+ * The commits on HEAD that nothing shows were shipped: not on the branch's upstream and not on
+ * the base branch; on the base branch itself with no upstream, after the last commit `pocp ship`
+ * passed there.
  * Oldest first, merges included: { commits, since: [what bounded it], capped }.
  */
 export function unshippedCommits(engine, { head = 'HEAD' } = {}) {
@@ -203,7 +204,9 @@ export function unshippedCommits(engine, { head = 'HEAD' } = {}) {
   let base = null;
   try { base = verifyBase(root, cfg.ci?.branch || undefined); } catch { /* no default branch known */ }
   if (base && base !== branch && resolves(root, base) && !since.includes(base)) since.push(base);
-  const shipped = head === 'HEAD' ? lastShipped(root, branch) : null;
+  // Only when nothing else says where they start (the base branch itself, with no remote):
+  // on a branch, everything since the base is looked at every time (saved results make it cheap).
+  const shipped = head === 'HEAD' && !since.length ? lastShipped(root, branch) : null;
   if (shipped) since.push(shipped);
   return commitsBetween(root, since, head);
 }
