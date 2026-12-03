@@ -161,6 +161,12 @@ export const COMMANDS = {
     flags: { prove: bool('run missing checks first'), mode: str('clean|snapshot', 'where checks run') },
   },
   trailer: { summary: 'add Proof-Of-Change trailers (prints them with no file)', usage: ['trailer [<message-file> [<source>]]'], engine: true, flags: {} },
+  deep: {
+    summary: 'the deep check that runs after a commit: its queue, its background worker, and where each test change stands',
+    usage: ['deep [status]', 'deep enqueue [--rev <rev>] [--quiet]', 'deep work'],
+    engine: true,
+    flags: { rev: str('rev', 'enqueue: the commit to queue (default HEAD)'), quiet: bool('enqueue: print nothing') },
+  },
   land: {
     summary: "report which packets a commit's trailers land (writes nothing)",
     usage: ['land [--rev <rev>] [--quiet]'],
