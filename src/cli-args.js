@@ -93,7 +93,7 @@ export const COMMANDS = {
   // The everyday name for approvals: `pocp approve` lists, `pocp approve owner/repo#12` approves.
   approve: {
     summary: "list PRs waiting for a maintainer's label, or approve one (alias: approvals)",
-    usage: ['approve [--repo <owner/repo>]... [--owner <login>]...', 'approve <owner/repo#n> [--label tests|policy]'],
+    usage: ['approve [--repo <owner/repo>]... [--owner <login>]...', 'approve <owner/repo#n> [--label tests|policy]', 'approve [<id>]   (local mode: one held test change, at a terminal)'],
     flags: {
       repo: rep('owner/repo', 'repository to scan (repeatable)'),
       owner: rep('login', "scan this owner's repositories (repeatable)"),
