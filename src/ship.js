@@ -13,7 +13,7 @@
 // running as the same user can write one. So it lists every record it relied on, each time.
 import * as g from './git.js';
 import { commitsBetween, deepState, deepStates, liveWorker, markShipped, unshippedCommits } from './deep-queue.js';
-import { dequeue, queued, readResult, writeResult } from './deep-store.js';
+import { dequeue, queued, readResult, UNFINISHED_TRIES, writeResult } from './deep-store.js';
 import { holdReason, LOCAL_WHO_TEXT, terminalSafe } from './hold.js';
 import { APPROVE_TESTS_LABEL } from './remedies.js';
 
@@ -71,7 +71,9 @@ export async function runShip(engine, { ranges = null, run = true, jobs, write =
       // The background worker is on this very commit: wait for it rather than run it twice.
       while (it.state === 'running') {
         write(`pocp ship: waiting for the background ${it.check} of ${short(it.commit)}\n`);
-        while (liveWorker(root) && !readResult(root, it.key) && queued(root).some((e) => e.commit === it.commit)) await sleep(WAIT_POLL_MS);
+        // Until it saves a new result (a re-run of one that didn't finish has an older one).
+        const before = readResult(root, it.key)?.at ?? null;
+        while (liveWorker(root) && (readResult(root, it.key)?.at ?? null) === before && queued(root).some((e) => e.commit === it.commit)) await sleep(WAIT_POLL_MS);
         it = deepState(engine, it.commit);
       }
       if (!['pending', 'queued', 'unfinished'].includes(it.state)) continue;
@@ -133,7 +135,7 @@ export function formatShip(r) {
   }
   if (r.held.length && r.enforcing) lines.push(`  ${LOCAL_WHO_TEXT}`);
   for (const it of r.open) {
-    if (it.state === 'unfinished') lines.push(`  didn't finish: ${what(it)}: ${terminalSafe(it.result.summary, 400)}`, r.enforcing ? '    next: run pocp ship again when the machine is less busy; if it still can\'t finish, fix the hang or the check\'s time limit' : '    CI runs it again');
+    if (it.state === 'unfinished') lines.push(`  didn't finish: ${what(it)}: ${terminalSafe(it.result.summary, 400)}`, r.enforcing ? `    next: run pocp ship again when the machine is less busy (try ${Number(it.result.tries) || 1} of ${UNFINISHED_TRIES}); after ${UNFINISHED_TRIES} tries it comes to you to decide. If it never finishes, fix the hang or the check's time limit` : '    CI runs it again');
     else lines.push(`  ${it.state === 'running' ? 'running in the background' : it.state === 'queued' ? 'queued' : 'not checked yet'}: ${what(it)}${r.enforcing ? '' : ' (CI checks it)'}`);
   }
   for (const it of r.relied) {

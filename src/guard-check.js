@@ -66,6 +66,16 @@ export const CONFIRM_MAX = 3;
 export const SETTLE_MAX = 3;
 
 /**
+ * At most this many planted bugs are replaced. A bug is replaced (by the next one in the
+ * sample's order) only when neither the old tests nor the new tests finish on it, each run
+ * alone: it says nothing either way, the new tests behave on it exactly as the old ones did,
+ * and on a big project it is usually a bug that makes any suite hang. A bug the old tests
+ * caught is never replaced, nor one the new tests finish on (deleting the only test that
+ * hangs on a bug must stay held). The cap bounds the extra runs; past it, doubt stays doubt.
+ */
+export const REPLACE_MAX = 3;
+
+/**
  * The verdict of the commit phase (`phase: 'commit'`) when the old tests pass on the new code:
  * the planted-bug half hasn't run yet. Not a pass, and not a finding: the deep check, run after
  * the commit, decides. Nothing reads it as passed.
@@ -648,9 +658,8 @@ async function guardOnce({
     // Outside verify the old tests start here, taking a slot before the mutants queue for the rest.
     oldDone ??= startOld();
     const poolStarted = Date.now();
-    const pool = Promise.all((plan?.picked || []).map(async (m, i) => {
-      await slots.acquire();
-      try {
+    // The first pass of one planted bug: both sides, as below. Also used for a replacement.
+    const measure = async (m, i) => {
         if (abandon) return;
         const byOld = await killedIn(oldTpl.dir, m, `m${i}-old`);
         const old = sideResult(byOld);
@@ -676,6 +685,11 @@ async function guardOnce({
           ...(old === 'not-measured' ? { not_measured: { side: 'old', checks: byOld.unfinished } } : now === 'not-measured' ? { not_measured: { side: 'new', checks: byNew.unfinished } } : {}),
           ...(byOld.retried.length || byNew?.retried.length ? { retried: [...byOld.retried.map((x) => ({ side: 'old', ...x })), ...(byNew?.retried || []).map((x) => ({ side: 'new', ...x }))] } : {}),
         };
+    };
+    const pool = Promise.all((plan?.picked || []).map(async (m, i) => {
+      await slots.acquire();
+      try {
+        await measure(m, i);
       } finally {
         slots.release();
       }
@@ -783,13 +797,11 @@ async function guardOnce({
     // SETTLE_MAX) is settled: the side in doubt runs again alone, old side first. If the old
     // tests then miss it, it can't be lost; if they catch it, the new side must catch it too,
     // settled the same way when it didn't finish. What is still not measured stays in doubt.
-    const inDoubt = (o) => (o.old === 'not-measured' && o.new !== 'caught') || (o.old === 'caught' && o.new === 'not-measured');
+    const inDoubt = (o) => !o.replaced && ((o.old === 'not-measured' && o.new !== 'caught') || (o.old === 'caught' && o.new === 'not-measured'));
     const settleStarted = Date.now();
     let settledCount = 0;
-    for (let i = 0; i < outcomes.length && settledCount < SETTLE_MAX; i++) {
+    const settleOne = async (i) => {
       const o = outcomes[i];
-      if (!inDoubt(o)) continue;
-      settledCount++;
       const m = plan.picked[i];
       const settled = [];
       let byOld = firstPass[i].byOld;
@@ -807,7 +819,43 @@ async function guardOnce({
       if (o.old === 'not-measured') o.not_measured = { side: 'old', checks: byOld.unfinished };
       else if (o.new !== 'not-measured') delete o.not_measured;
       o.settled = settled;
+      firstPass[i].byOld = byOld;
+    };
+    for (let i = 0; i < outcomes.length && settledCount < SETTLE_MAX; i++) {
+      if (!inDoubt(outcomes[i])) continue;
+      settledCount++;
+      await settleOne(i);
     }
+    // Replacing: a bug that neither side finishes on, each run alone, measured nothing. It is
+    // set aside (kept in the result, `replaced`) and the next bug in the sample's order takes
+    // its place, measured and settled like the others. Only when the old side was settled
+    // alone and still didn't finish, and the new side, run alone too, didn't finish either.
+    // Never for a bug the old tests caught or one the new tests finish on (REPLACE_MAX).
+    const replaceStarted = Date.now();
+    let replacedCount = 0;
+    for (let i = 0; i < outcomes.length && replacedCount < REPLACE_MAX && replacedCount < plan.spares.length && !abandon; i++) {
+      const o = outcomes[i];
+      if (o.replaced || o.old !== 'not-measured' || o.new !== 'not-measured') continue;
+      if (!o.settled?.some((x) => x.side === 'old')) continue;
+      if (!o.settled.some((x) => x.side === 'new')) {
+        const k = await settleSide(newTpl.dir, plan.picked[i], `m${i}-settle-new`, firstPass[i].byNew);
+        o.new = sideResult(k);
+        o.settled.push({ side: 'new', result: o.new });
+        if (o.new !== 'not-measured') continue;
+      }
+      // Neither side finishes on it alone: replaced.
+      const spare = plan.spares[replacedCount++];
+      const j = plan.picked.length;
+      plan.picked.push(spare);
+      await measure(spare, j);
+      o.replaced = { by: j };
+      outcomes[j].replaces = i;
+      if (inDoubt(outcomes[j])) await settleOne(j);
+    }
+    if (replacedCount) timings.mutants.replace = { wall_ms: Date.now() - replaceStarted, mutants: replacedCount };
+    // From here on, a replaced bug counts nowhere: the one that took its place does.
+    const all = outcomes;
+    const sample = all.filter((o) => !o.replaced);
     if (settledCount) timings.mutants.settle = { wall_ms: Date.now() - settleStarted, mutants: settledCount };
     // Confirming: a planted bug that looks lost (old caught, new missed) runs again on both
     // sides, alone, every check, with the limit a retry gets. Under load a test can fail for
@@ -852,18 +900,18 @@ async function guardOnce({
       o.unresolved = true;
     }
     if (confirmedCount) timings.mutants.confirm = { wall_ms: Date.now() - confirmStarted, mutants: confirmedCount };
-    const unresolved = outcomes.filter((o) => o.unresolved);
-    const baseKilled = outcomes.filter((o) => o.old === 'caught').length;
-    const lost = outcomes.filter((o) => o.old === 'caught' && o.new === 'missed' && !o.unresolved);
-    const oldUnmeasured = outcomes.filter((o) => o.old === 'not-measured' && o.new !== 'caught');
-    const newUnmeasured = outcomes.filter((o) => o.old === 'caught' && o.new === 'not-measured');
-    const newOnly = outcomes.filter((o) => o.old === 'not-measured' && o.new === 'caught');
+    const unresolved = sample.filter((o) => o.unresolved);
+    const baseKilled = sample.filter((o) => o.old === 'caught').length;
+    const lost = sample.filter((o) => o.old === 'caught' && o.new === 'missed' && !o.unresolved);
+    const oldUnmeasured = sample.filter((o) => o.old === 'not-measured' && o.new !== 'caught');
+    const newUnmeasured = sample.filter((o) => o.old === 'caught' && o.new === 'not-measured');
+    const newOnly = sample.filter((o) => o.old === 'not-measured' && o.new === 'caught');
     const unmeasured = [...oldUnmeasured, ...newUnmeasured];
     const brief = ({ file, line, operator, before, after }) => ({ file, line, operator, before, after });
     Object.assign(result.detection, {
-      sampled: outcomes.length,
+      sampled: sample.length,
       old_caught: baseKilled,
-      new_caught: outcomes.filter((o) => o.old === 'caught' && o.new === 'caught').length,
+      new_caught: sample.filter((o) => o.old === 'caught' && o.new === 'caught').length,
       lost: lost.map(brief),
       // Only when used, so results where every run finished are unchanged.
       ...(newOnly.length ? { new_caught_old_unmeasured: newOnly.length } : {}),
@@ -876,7 +924,8 @@ async function guardOnce({
         new_not_measured: newUnmeasured.length,
         not_measured: unmeasured.map((o) => ({ ...brief(o), side: o.not_measured.side, checks: o.not_measured.checks })),
       } : {}),
-      mutants: outcomes,
+      ...(replacedCount ? { replaced: all.filter((o) => o.replaced).map((o) => ({ ...brief(o), checks: o.not_measured?.checks || [] })) } : {}),
+      mutants: all,
     });
     const example = (o) => {
       const c = o.not_measured.checks[0];
@@ -911,15 +960,15 @@ async function guardOnce({
     };
     const gaps = () => [
       unresolved.length ? unsettled() : '',
-      oldUnmeasured.length ? `the old tests didn't finish on ${oldUnmeasured.length} of the ${outcomes.length} sampled mutants, even on ${tried(oldUnmeasured[0])} (e.g. ${example(oldUnmeasured[0])}): they may hang on it (a real infinite loop) or the machine may be overloaded, so it can't be told whether the new tests still catch it` : '',
+      oldUnmeasured.length ? `the old tests didn't finish on ${oldUnmeasured.length} of the ${sample.length} sampled mutants, even on ${tried(oldUnmeasured[0])} (e.g. ${example(oldUnmeasured[0])}): they may hang on it (a real infinite loop) or the machine may be overloaded, so it can't be told whether the new tests still catch it` : '',
       newUnmeasured.length ? `the new tests didn't finish on ${newUnmeasured.length} of the ${baseKilled} mutants the old tests caught, even on ${tried(newUnmeasured[0])} (e.g. ${example(newUnmeasured[0])}), so it can't be told whether detection dropped` : '',
     ].filter(Boolean).join('; ');
     if (baseKilled === 0) {
       result.detection.result = 'inconclusive';
-      if (oldUnmeasured.length === outcomes.length) {
-        return finishUnfinished(`none of the ${outcomes.length} sampled mutants could be measured on the old tests (e.g. ${example(oldUnmeasured[0])}, also on ${tried(oldUnmeasured[0])}), so a drop in detection can't be measured: a person must decide`);
+      if (oldUnmeasured.length === sample.length) {
+        return finishUnfinished(`none of the ${sample.length} sampled mutants could be measured on the old tests (e.g. ${example(oldUnmeasured[0])}, also on ${tried(oldUnmeasured[0])}), so a drop in detection can't be measured: a person must decide`);
       }
-      const measured = outcomes.length - oldUnmeasured.length;
+      const measured = sample.length - oldUnmeasured.length;
       return finish('inconclusive', `the old tests caught none of ${measured} sampled mutants${oldUnmeasured.length ? ` that could be measured (${oldUnmeasured.length} more couldn't be: e.g. ${example(oldUnmeasured[0])}, also on a retry)` : ''}, so a drop in detection can't be measured`);
     }
     if (lost.length) {
@@ -934,7 +983,7 @@ async function guardOnce({
       return finishUnfinished(`${gaps()}: a person must decide, or prove again with --force once the checks can finish`);
     }
     result.detection.result = 'kept';
-    return finish('passed', `the old tests pass on the new code, and the new tests catch all ${baseKilled} of the ${outcomes.length} sampled mutants the old tests caught (seed ${seed})`);
+    return finish('passed', `the old tests pass on the new code, and the new tests catch all ${baseKilled} of the ${sample.length} sampled mutants the old tests caught${replacedCount ? ` (${replacedCount} more could be measured on neither side, even alone, and were replaced by the next ones)` : ''} (seed ${seed})`);
   } finally {
     oldTpl?.cleanup();
     newTpl.cleanup();
@@ -1378,7 +1427,7 @@ export function mutationPlan({ root, base, rev, dir, changes, sourceGlobs, exclu
   };
   shuffle(focus, prng(seed));
   shuffle(rest, prng(seed + 1));
-  const picked = [...focus, ...rest].slice(0, mutants).map(({ file, site, text, focus: isFocus }) => {
+  const toMutant = ({ file, site, text, focus: isFocus }) => {
     const mutatedText = applySite(text, site);
     return {
       file,
@@ -1389,8 +1438,12 @@ export function mutationPlan({ root, base, rev, dir, changes, sourceGlobs, exclu
       focus: isFocus,
       mutatedText,
     };
-  });
-  return { files, scope, sites: focus.length + rest.length, focusSites: focus.length, picked };
+  };
+  const inOrder = [...focus, ...rest];
+  const picked = inOrder.slice(0, mutants).map(toMutant);
+  // The next ones in the same order, for bugs neither side can finish on (REPLACE_MAX).
+  const spares = inOrder.slice(mutants, mutants + REPLACE_MAX).map(toMutant);
+  return { files, scope, sites: focus.length + rest.length, focusSites: focus.length, picked, spares };
 }
 
 /** One argument for `sh -c`: safe characters as they are, anything else single-quoted. */

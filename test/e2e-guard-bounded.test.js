@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { CONFIRM_MAX, defaultJobs, MAX_DEFAULT_JOBS, BOUNDED_RETRY_FACTOR, mutationPlan, retryLimit, runGuardCheck, runLimit } from '../src/guard-check.js';
+import { CONFIRM_MAX, defaultJobs, MAX_DEFAULT_JOBS, BOUNDED_RETRY_FACTOR, mutationPlan, REPLACE_MAX, retryLimit, runGuardCheck, runLimit } from '../src/guard-check.js';
 import { createProcessRunner } from '../src/runner.js';
 import { git, write } from './helpers.js';
 
@@ -237,4 +237,67 @@ test('the same seed gives the same sample; another seed gives another order', ()
     .picked.map((m) => `${m.file}:${m.line}:${m.operator}`);
   assert.deepEqual(plan(7), plan(7));
   assert.ok([8, 9, 10, 11, 12, 13].some((s) => plan(s).join() !== plan(7).join()));
+});
+
+// ---- A planted bug neither side can finish on is replaced by the next one (SPEC §6.2).
+// With seed 1 and 2 planted bugs, the sample is `n > 1` (caught by neither) and `n <= 0`; the
+// next in order is `a - b` (caught by both).
+const hangsOn = (after, side = /-m\d+-(settle-|confirm-)?(old|new)-/) => ({ log, math, limit }) => (math.includes(after) && side.test(log) ? timedOut(limit) : null);
+
+test('a bug neither side finishes on, even alone, is replaced by the next one, and the change passes', async () => {
+  const fx = repo({ 'test/a.check.mjs': ADD + POS5 }, { 'test/b.check.mjs': EXTRA });
+  const res = await guard(fx, fakeRunner(hangsOn('n <= 0')), { mutants: 2 });
+  assert.equal(res.verdict, 'passed', res.summary);
+  const hung = res.detection.mutants.find((m) => m.after === 'return n <= 0;');
+  assert.equal(hung.old, 'not-measured');
+  assert.equal(hung.new, 'not-measured');
+  assert.deepEqual(hung.settled.map((s) => s.side), ['old', 'new'], 'both sides were run again alone first');
+  assert.ok(hung.replaced, 'set aside');
+  const spare = res.detection.mutants[hung.replaced.by];
+  assert.equal(spare.after, 'return a - b;');
+  assert.equal(spare.replaces, res.detection.mutants.indexOf(hung));
+  assert.equal(spare.old, 'caught');
+  assert.equal(spare.new, 'caught');
+  assert.equal(res.detection.sampled, 2, 'the replaced bug counts nowhere');
+  assert.deepEqual(res.detection.replaced.map((m) => m.after), ['return n <= 0;']);
+  assert.equal(res.detection.old_not_measured, undefined);
+  assert.match(res.summary, /1 more could be measured on neither side, even alone, and were replaced/);
+});
+
+test('never replaced: the old tests hang on a bug and the new tests finish and miss it (the hanging test was deleted)', async () => {
+  const fx = repo({ 'test/a.check.mjs': ADD + POS5 }, { 'test/a.check.mjs': ADD });
+  // Only the old tests hang on `n <= 0` (their POS5 loops on it); the new tests don't have it.
+  const res = await guard(fx, fakeRunner(hangsOn('n <= 0', /-m\d+-(settle-|confirm-)?old-/)), { mutants: 2 });
+  const hung = res.detection.mutants.find((m) => m.after === 'return n <= 0;');
+  assert.equal(hung.old, 'not-measured');
+  assert.equal(hung.new, 'missed');
+  assert.equal(hung.replaced, undefined);
+  assert.equal(res.detection.replaced, undefined);
+  assert.ok(!res.detection.mutants.some((m) => m.after === 'return a - b;'), 'no spare was planted');
+  assert.equal(res.verdict, 'inconclusive', res.summary);
+  assert.equal(res.passed, false);
+});
+
+test('never replaced: a bug the old tests caught, however long the new tests hang on it', async () => {
+  const fx = repo({ 'test/a.check.mjs': ADD + POS5 }, { 'test/a.check.mjs': `${ADD + POS5}// tidied\n` });
+  const res = await guard(fx, fakeRunner(hangsOn('n <= 0', /-m\d+-(settle-|confirm-)?new-/)), { mutants: 2 });
+  const hung = res.detection.mutants.find((m) => m.after === 'return n <= 0;');
+  assert.equal(hung.old, 'caught');
+  assert.equal(hung.new, 'not-measured');
+  assert.equal(hung.replaced, undefined);
+  assert.equal(res.detection.replaced, undefined);
+  assert.equal(res.verdict, 'inconclusive', res.summary);
+  assert.equal(res.passed, false);
+});
+
+test(`at most REPLACE_MAX (${REPLACE_MAX}) bugs are replaced; past that, doubt stays with a person`, async () => {
+  // Every planted bug hangs both sides, so each replacement hangs too.
+  const fx = repo({ 'test/a.check.mjs': ADD + POS5 }, { 'test/b.check.mjs': EXTRA_UTIL });
+  const run = fakeRunner(({ log, math, utilMutated, limit }) => ((utilMutated || math !== MATH) && /-m\d+-/.test(log) ? timedOut(limit) : null));
+  const res = await guard(fx, run, { mutants: 2 });
+  assert.equal(res.detection.replaced.length, REPLACE_MAX);
+  assert.equal(res.detection.mutants.length, 2 + REPLACE_MAX);
+  assert.equal(res.detection.sampled, 2);
+  assert.equal(res.verdict, 'inconclusive', res.summary);
+  assert.equal(res.unfinished, true);
 });

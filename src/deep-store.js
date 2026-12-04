@@ -57,8 +57,24 @@ export function readResult(root, key) {
   return r && r.key === key && typeof r.passed === 'boolean' ? r : null;
 }
 
+/**
+ * How many times a deep check that doesn't finish (its runs time out or hang, so too few planted
+ * bugs are measured) is tried before it goes to a person. Until then it runs again later: the
+ * background worker queues it again, and `pocp ship` runs it again. Each try counts once,
+ * whoever ran it. After the last, it is held like any other finding (`pocp approve`).
+ */
+export const UNFINISHED_TRIES = 3;
+
+/** True when an unfinished result has had its last try: a person decides now. */
+export const triesUsed = (r) => Boolean(r?.unfinished) && (Number(r.tries) || 1) >= UNFINISHED_TRIES;
+
 export function writeResult(root, record) {
   if (!HEX64.test(String(record?.key))) throw new Error('a deep result needs its key');
+  // An unfinished result counts its tries: the one before it, if that didn't finish either, plus this.
+  if (record.unfinished) {
+    const prev = readResult(root, record.key);
+    record = { ...record, tries: (prev?.unfinished ? Number(prev.tries) || 1 : 0) + 1 };
+  }
   writeJson(resultFile(root, record.key), record);
   return record;
 }

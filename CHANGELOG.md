@@ -39,6 +39,15 @@ Commits don't wait, and approvals stick (deep mode, `guard.tests: "block"`).
   test, as it was before the edit, loaded no guarded file POCP can see (a test that runs a
   command, for example), the sample comes from every file, as before; adding an import to
   such a test doesn't narrow it.
+- **A planted bug that hangs every run is replaced, not held.** When neither the old tests nor the
+  new tests finish on a planted bug, even run alone, it says nothing either way: it is set aside
+  and the next one in the sample takes its place (at most 3). A bug the old tests caught is never
+  replaced, and neither is one the new tests finish on, so deleting the only test that hangs on a
+  bug is still held.
+- **A deep check that can't finish is tried again later, then comes to you.** In local mode, a
+  deep check whose runs didn't finish runs again later (the background worker queues it again;
+  `pocp ship` runs it at once). After 3 tries it is held like any finding, and `pocp approve`
+  can approve it. Before, it stayed "didn't finish" with nothing to approve.
 - **The sample follows the test change, not the commit.** In CI and in the deep check, the same
   test change always gets the same planted bugs (amended, rebased or re-run), and any edit to
   those tests gets a new sample. The seed is still in the output.

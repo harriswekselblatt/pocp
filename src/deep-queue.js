@@ -16,7 +16,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import * as g from './git.js';
-import { deepDir, dequeue, enqueue, markStarted, queued, readApproval, readResult, writeResult } from './deep-store.js';
+import { deepDir, dequeue, enqueue, markStarted, queued, readApproval, readResult, triesUsed, UNFINISHED_TRIES, writeResult } from './deep-store.js';
 import { pidAlive, publishExclusive, SWITCHED_TO_LOCAL } from './store.js';
 import { SLOT_ENV, yieldMachineSlot } from './machine-slots.js';
 import { verifyBase } from './ci-github.js';
@@ -137,10 +137,13 @@ export async function runWorker(engine, { jobs = 1, write = () => {}, nice = tru
       if (!next) break;
       const { commit } = next;
       let outcome = 'skipped';
+      let again = false;
       try {
         const exists = g.git(root, ['rev-parse', '--verify', '--quiet', `${commit}^{commit}`], { allowFail: true });
         const info = exists ? engine.deepInfo(commit) : null;
-        if (info?.applies && !info.merge && !readResult(root, info.key)) {
+        const prev = info?.applies ? readResult(root, info.key) : null;
+        // No result yet, or one that didn't finish and has tries left.
+        if (info?.applies && !info.merge && (!prev || (prev.unfinished && !triesUsed(prev)))) {
           markStarted(root, commit);
           write(`${new Date().toISOString()} deep check ${commit.slice(0, 12)} started\n`);
           let record;
@@ -151,13 +154,16 @@ export async function runWorker(engine, { jobs = 1, write = () => {}, nice = tru
             record = { pocp: 1, key: info.key, change_id: info.change_id, commit, files: info.files, passed: false, unfinished: true, verdict: 'inconclusive', summary: `the deep check could not run: ${err?.message || err}`, at: new Date().toISOString() };
           }
           if (record) {
-            writeResult(root, record);
-            outcome = record.passed ? 'passed' : record.unfinished ? 'unfinished' : record.verdict;
+            record = writeResult(root, record);
+            outcome = record.passed ? 'passed' : record.unfinished ? `unfinished (try ${record.tries} of ${UNFINISHED_TRIES})` : record.verdict;
+            // Didn't finish: runs again later (the next worker), until its tries are used.
+            if (record.unfinished && !triesUsed(record)) again = true;
           }
           write(`${new Date().toISOString()} deep check ${commit.slice(0, 12)} ${outcome}\n`);
         }
       } finally {
         dequeue(root, commit);
+        if (again) enqueue(root, commit);
         done.push({ commit, outcome });
       }
     }
@@ -306,8 +312,12 @@ export function deepState(engine, commit, { queue = queued(engine.root), worker 
   if (info.root) return { ...base, root: true, state: 'held', result: { passed: false, unfinished: false, verdict: 'unrelated-history', summary: 'this commit has no parent, so its test files arrive with nothing before them to compare with, which POCP can\'t check on its own' } };
   if (info.merge) return { ...base, state: 'held', result: { passed: false, unfinished: false, verdict: 'merge-edit', summary: 'a merge commit changed these test files itself (they differ from every branch merged), which POCP can\'t check on its own' } };
   const result = readResult(root, info.key);
-  if (result) return { ...base, state: result.passed ? 'clean' : result.unfinished ? 'unfinished' : 'held', result };
+  // Didn't finish on its last try: held, so a person decides (pocp approve), as for a finding.
+  if (result && triesUsed(result)) return { ...base, state: 'held', result: { ...result, summary: `it didn't finish on ${result.tries} tries, so POCP can't measure it on this machine: ${result.summary}` } };
   const entry = queue.find((e) => e.commit === info.commit);
+  // Trying again in the background right now: running, so ship waits for it rather than run it twice.
+  if (result?.unfinished && entry?.started_at && worker && worker.pid === entry.pid) return { ...base, state: 'running', queued_at: entry.queued_at, result };
+  if (result) return { ...base, state: result.passed ? 'clean' : result.unfinished ? 'unfinished' : 'held', result };
   if (entry) return { ...base, state: entry.started_at && worker && worker.pid === entry.pid ? 'running' : 'queued', queued_at: entry.queued_at };
   return { ...base, state: 'pending' };
 }
@@ -337,7 +347,7 @@ export function deepNoteLines(states) {
     if (it.state === 'clean') lines.push(`${it.check} passed: ${what}`);
     else if (it.state === 'approved') lines.push(`approved by ${it.approval.by || 'a person'}: ${what}`);
     else if (it.state === 'held') lines.push(`${it.check} HELD, needs your decision: ${what}: ${it.result.summary}. Read it, then approve or ${it.policy ? 'undo' : 'fix'} it: pocp approve ${it.change_id.slice(0, 8)}`);
-    else if (it.state === 'unfinished') lines.push(`${it.check} didn't finish: ${what}: ${it.result.summary}. pocp ship runs it again`);
+    else if (it.state === 'unfinished') lines.push(`${it.check} didn't finish (try ${Number(it.result.tries) || 1} of ${UNFINISHED_TRIES}): ${what}: ${it.result.summary}. It runs again later (pocp ship runs it now); after ${UNFINISHED_TRIES} tries it comes to you`);
     else if (it.state === 'running') lines.push(`${it.check} running in the background: ${what}`);
     else if (it.state === 'queued') lines.push(`${it.check} queued: ${what}${states.worker ? '' : ' (no worker is running; pocp ship runs it now)'}`);
     else lines.push(`${it.check} pending: ${what} (pocp ship runs it now)`);

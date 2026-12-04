@@ -508,6 +508,17 @@ runnable obligations. Every run below is in its own fresh copy of the code.
    result }]`, and `detection.settled` counts them. Settling removes only doubt the machine's
    load caused: a real hang hangs alone too and stays in doubt.
 
+   **Replacing.** A mutant neither side finishes on, each run alone (the old side settled
+   and still not finished, then the new side run alone and still not finished), measured
+   nothing either way, and the new tests behave on it exactly as the old ones did. It is set
+   aside (`replaced: { by }`, kept in `detection.mutants` and listed in `detection.replaced`)
+   and the next mutant in the sample's order takes its place (`replaces`), measured, settled
+   and confirmed like the others. At most 3 are replaced per guard check (`REPLACE_MAX`); past
+   that, or when no mutant is left, doubt stays doubt. Never replaced: a mutant the old tests
+   caught, or one the new tests finish on (deleting the only test that hangs on a mutant still
+   can't pass). A replaced mutant counts nowhere: `sampled` and every other count are over
+   the mutants kept.
+
    **Confirming.** A mutant that looks lost (the old tests caught it, the new tests missed
    it) runs again on both sides, alone, after settling: every check, each with the bounded limit. Under load a test can fail for reasons of its own (a per-test timeout), which
    reads as a catch; a mutant in a file the change never touched then looked lost on a change
@@ -521,7 +532,7 @@ runnable obligations. Every run below is in its own fresh copy of the code.
    loss, as before. Confirmed mutants carry `confirmed: { old, new? }` and, when unresolved,
    `unresolved: true`; `detection.confirmed` counts them and `detection.unresolved` lists the
    unresolved ones. Confirming only ever re-runs the same sampled mutants: the sample and the
-   pool it is drawn from are unchanged, and no mutant is dropped or replaced.
+   pool it is drawn from are unchanged, and no mutant is dropped or replaced by it.
 
    A mutant still in doubt after that means the result can't be `passed`: it is
    `inconclusive`, and the summary names the mutant, so a person decides (or the check is
