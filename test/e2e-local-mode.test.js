@@ -61,7 +61,7 @@ test('init --local writes ci.mode "local", installs the hooks and says what it g
   assert.match(r.stdout, /hooks installed in/);
   assert.match(r.stdout, /local mode \(ci\.mode "local"\): .*nothing blocks a merge.*--no-verify/);
   // No remote: the base it prints is the local main, not an origin/main that doesn't exist.
-  assert.match(r.stdout, /before merging: pocp verify --require-coverage --rerun main\.\.HEAD /);
+  assert.match(r.stdout, /before merging: pocp verify --require-coverage --rerun main\.\.HEAD$/m);
   assert.ok(!fs.existsSync(path.join(dir, '.github')), 'local mode writes no workflows');
   // Re-run on an existing .proof/: the mode is still set.
   const again = tmpRepo();
