@@ -3,6 +3,7 @@
   "id": "p-60eb71f2",
   "intent": "Deep check queue: the post-commit hook queues, one background worker per repository checks",
   "touches": [
+    ".pre-commit-hooks.yaml",
     "src/approve-local.js",
     "src/cli-args.js",
     "src/cli.js",
@@ -10,9 +11,12 @@
     "src/commands/ci.js",
     "src/commands/deep.js",
     "src/commands/fix.js",
+    "src/commands/hooks.js",
+    "src/commands/init.js",
     "src/commands/ship.js",
     "src/commands/status.js",
     "src/deep-queue.js",
+    "src/doctor.js",
     "src/hold.js",
     "src/init.js",
     "src/machine-slots.js",
@@ -27,7 +31,10 @@
     "test/e2e-local-mode.test.js",
     "test/e2e-ship-range.test.js",
     "test/e2e-ship.test.js",
-    "test/hold.test.js"
+    "test/hold.test.js",
+    "test/hooks-on.test.js",
+    "test/init-setup.test.js",
+    "test/pre-commit-framework.test.js"
   ],
   "obligations": [
     {
@@ -45,12 +52,14 @@
       "id": "o2",
       "kind": "guard",
       "files": [
-        "test/billing-workflows.test.js",
-        "test/e2e-ship-range.test.js"
+        "test/e2e-local-mode.test.js",
+        "test/hooks-on.test.js",
+        "test/init-setup.test.js",
+        "test/pre-commit-framework.test.js"
       ],
       "mutants": 0,
       "seed": 1,
-      "text": "Existing tests or test setup changed (test/billing-workflows.test.js, test/e2e-ship-range.test.js): the old tests still pass on the new code, and a person reviews the change (fast mode: without planted bugs POCP can't show the tests still catch what they caught)",
+      "text": "Existing tests or test setup changed (test/e2e-local-mode.test.js, test/hooks-on.test.js, test/init-setup.test.js, test/pre-commit-framework.test.js): the old tests still pass on the new code, and a person reviews the change (fast mode: without planted bugs POCP can't show the tests still catch what they caught)",
       "source": "guard:tests"
     }
   ],
@@ -248,6 +257,49 @@
       "obligation": "o2",
       "by": "Harris Wekselblatt",
       "subject": "sha256:cc1ab3054b179daf41c35cf04c6d510cbe4028a406cd2e1425d2657ddf188803"
+    },
+    {
+      "at": "2026-12-04T21:54:03.812Z",
+      "event": "touches_widened",
+      "added": [
+        ".pre-commit-hooks.yaml",
+        "src/commands/hooks.js",
+        "src/commands/init.js",
+        "src/doctor.js",
+        "test/hooks-on.test.js",
+        "test/init-setup.test.js",
+        "test/pre-commit-framework.test.js"
+      ],
+      "by": "Harris Wekselblatt"
+    },
+    {
+      "at": "2026-12-04T21:54:03.812Z",
+      "event": "guard_replaced",
+      "removed": [
+        "o2"
+      ]
+    },
+    {
+      "at": "2026-12-04T21:54:03.812Z",
+      "event": "requirements_synced",
+      "added": [
+        "o2"
+      ],
+      "policy": "sha256:88811b303f226aae03f38fa54abda0992c94aee03b1cdfad7c209c6f698c29c3"
+    },
+    {
+      "at": "2026-12-04T21:54:04.110Z",
+      "event": "handed_to_ci",
+      "obligation": "o1",
+      "by": "Harris Wekselblatt",
+      "subject": "sha256:30d4865124c021a3bdcf8a1f645138cb6460863faffc61f913b1604ba3a87de2"
+    },
+    {
+      "at": "2026-12-04T21:54:04.119Z",
+      "event": "handed_to_ci",
+      "obligation": "o2",
+      "by": "Harris Wekselblatt",
+      "subject": "sha256:30d4865124c021a3bdcf8a1f645138cb6460863faffc61f913b1604ba3a87de2"
     }
   ],
   "deferrals": [
@@ -338,6 +390,24 @@
       "subject": "sha256:cc1ab3054b179daf41c35cf04c6d510cbe4028a406cd2e1425d2657ddf188803",
       "by": "Harris Wekselblatt",
       "at": "2026-12-03T21:35:46.828Z",
+      "to": "ci-run",
+      "reason": "ci.defer_heavy: the test guard (block mode) runs in CI"
+    },
+    {
+      "obligation": "o1",
+      "obligation_digest": "sha256:547149be10cab1d2faf6e5ca23fbf6d5a1fca312cbda302db9aa84f8c5645030",
+      "subject": "sha256:30d4865124c021a3bdcf8a1f645138cb6460863faffc61f913b1604ba3a87de2",
+      "by": "Harris Wekselblatt",
+      "at": "2026-12-04T21:54:04.110Z",
+      "to": "ci-run",
+      "reason": "ci.defer_heavy: the rule marks this check \"defer\": \"ci\""
+    },
+    {
+      "obligation": "o2",
+      "obligation_digest": "sha256:0508a81286d793dacca97a997491f05206a3c711a52ed6e5459b0936216533ad",
+      "subject": "sha256:30d4865124c021a3bdcf8a1f645138cb6460863faffc61f913b1604ba3a87de2",
+      "by": "Harris Wekselblatt",
+      "at": "2026-12-04T21:54:04.119Z",
       "to": "ci-run",
       "reason": "ci.defer_heavy: the test guard (block mode) runs in CI"
     }

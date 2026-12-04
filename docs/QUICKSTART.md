@@ -47,11 +47,15 @@ which is fine: a file that a rule's check runs (`tests/run.sh` below) is guarded
 anyway. For test folders it misses in a real project, add them to `guard.extra_test_globs` in
 `config.json`.
 
-The first time `init` runs at a terminal it asks one question, whether you'd like a README badge
+The first time `init` runs at a terminal it also asks whether you'd like a README badge
 (`uses POCP`). The default is no. A yes prints the markdown for you to paste; no file
 is changed, and it isn't asked again. `pocp init --badge` prints it without asking.
 
 ## 3. Say what must be proven
+
+In a project whose `package.json` has a test script, `init` offers a first rule: run `npm test`
+whenever a file in the source folders changes. It only says so; `pocp init --test-rule` adds it
+(or answer yes when `init` asks at a terminal). For this shell project, write the rule yourself.
 
 In `.proof/rules.json`, replace `"requirements": []` with this rule, and keep the rest of the
 file as `init` wrote it:
@@ -120,6 +124,10 @@ loosening, so verify asks for `--accept-policy-change` on that commit. `ci off` 
 other workflows that fail because GitHub won't start their jobs for billing, and asks before
 disabling them (`gh workflow enable <file>` turns each back on). The test guard's fast
 or deep mode is a separate setting and works the same under the hooks.
+
+In local mode the hooks are the only gate. If they were removed or switched off (a deleted hook,
+`pocp hooks uninstall`, a `core.hooksPath` that points at no hooks), `pocp hooks on` turns them
+all back on in one step, and `pocp hooks status` says what each one is doing.
 
 Before merging a branch, run what CI would have run. `<base>..HEAD` is the branch's commits:
 `main..HEAD` for a local branch, `origin/main..HEAD` for one you pushed.

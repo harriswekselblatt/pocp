@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HOOKS, hooksHealth, PRE_COMMIT_HOOK_IDS } from '../src/init.js';
+import { preCommitPushRanges } from '../src/commands/ship.js';
 import { git, pocp, read, sampleRepo, write } from './helpers.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -19,18 +20,27 @@ function manifest() {
   ));
 }
 
-test('.pre-commit-hooks.yaml has a hook id for each of pocp git hooks, run with the installed node', () => {
+test('.pre-commit-hooks.yaml has the hook ids for each of pocp git hooks, run with the installed node', () => {
   const hooks = manifest();
-  assert.deepEqual(hooks.map((h) => h.id).sort(), Object.values(PRE_COMMIT_HOOK_IDS).sort());
-  for (const [stage, id] of Object.entries(PRE_COMMIT_HOOK_IDS)) {
-    assert.ok(stage in HOOKS, `${stage} is one of pocp's own hooks`);
-    const h = hooks.find((x) => x.id === id);
-    assert.equal(h.stages, `[${stage}]`, id);
-    assert.match(h.entry, /^pocp (gate|trailer|land)\b/, id);
-    assert.equal(h.language, 'node', id);
-    assert.equal(h.language_version, 'system', `${id}: no node download`);
+  assert.deepEqual(hooks.map((h) => h.id).sort(), Object.values(PRE_COMMIT_HOOK_IDS).flat().sort());
+  assert.deepEqual(Object.keys(PRE_COMMIT_HOOK_IDS).sort(), Object.keys(HOOKS).sort(), 'every one of pocp\'s own hooks has its ids');
+  for (const [stage, ids] of Object.entries(PRE_COMMIT_HOOK_IDS)) {
+    for (const id of ids) {
+      const h = hooks.find((x) => x.id === id);
+      assert.equal(h.stages, `[${stage}]`, id);
+      // The same command pocp's own hook runs at that stage.
+      const command = h.entry.replace(/^pocp /, '');
+      assert.ok(HOOKS[stage].includes(`pocp_run ${command}`), `${id}: "${h.entry}" is what pocp's own ${stage} hook runs`);
+      assert.equal(h.language, 'node', id);
+      assert.equal(h.language_version, 'system', `${id}: no node download`);
+    }
   }
   assert.equal(hooks.find((h) => h.id === 'pocp-gate').pass_filenames, 'false');
+  assert.equal(hooks.find((h) => h.id === 'pocp-ship').pass_filenames, 'false');
+  // The comment at the top installs every stage the ids need.
+  const top = fs.readFileSync(path.join(ROOT, '.pre-commit-hooks.yaml'), 'utf8');
+  assert.match(top, /default_install_hook_types: \[pre-commit, prepare-commit-msg, post-commit, pre-push\]/);
+  for (const id of Object.values(PRE_COMMIT_HOOK_IDS).flat()) assert.match(top, new RegExp(`# .*\\{ id: ${id} \\}`), id);
 });
 
 test('pocp trailer: pre-commit passes the source in PRE_COMMIT_COMMIT_MSG_SOURCE; merges and squashes get none', () => {
@@ -68,25 +78,74 @@ function installPreCommit(dir, ids) {
   }
 }
 
-test('doctor: hooks installed by pre-commit with all three pocp ids are ok', () => {
+test('doctor: hooks installed by pre-commit with all of pocp\'s ids are ok', () => {
   const dir = sampleRepo({ deep: false });
-  installPreCommit(dir, Object.values(PRE_COMMIT_HOOK_IDS));
+  installPreCommit(dir, Object.values(PRE_COMMIT_HOOK_IDS).flat());
   const h = hooksHealth(dir);
   assert.equal(h.managedBy, 'pre-commit');
   assert.deepEqual(h.problems, []);
   const r = pocp(dir, ['doctor', '--json']);
   const hooks = (r.json?.checks || r.json?.results || []).find((c) => c.id === 'hooks');
   assert.equal(hooks?.status, 'ok', r.stdout);
-  assert.match(hooks.what, /pre-commit framework/);
+  assert.match(hooks.what, /pre-commit framework \(pocp-gate, pocp-trailer, pocp-land, pocp-deep, pocp-ship\)/);
 });
 
 test('doctor: a pocp id missing from .pre-commit-config.yaml is named, with the pre-commit fix', () => {
   const dir = sampleRepo({ deep: false });
-  installPreCommit(dir, ['pocp-gate', 'pocp-land']);
+  installPreCommit(dir, ['pocp-gate', 'pocp-land', 'pocp-deep']);
   const h = hooksHealth(dir);
   assert.ok(h.problems.some((p) => /prepare-commit-msg: .*"pocp-trailer"/.test(p)), h.problems.join('\n'));
   const r = pocp(dir, ['doctor', '--json']);
   const hooks = (r.json?.checks || r.json?.results || []).find((c) => c.id === 'hooks');
   assert.equal(hooks?.status, 'problem', r.stdout);
   assert.match(hooks.fix, /pre-commit install/);
+});
+
+const localMode = (dir) => {
+  const cfg = JSON.parse(read(dir, '.proof/config.json'));
+  write(dir, '.proof/config.json', `${JSON.stringify({ ...cfg, ci: { ...(cfg.ci || {}), mode: 'local' } }, null, 2)}\n`);
+};
+
+test('doctor: without pocp-deep, post-commit is named; without pocp-ship, pre-push is named in local mode only', () => {
+  const dir = sampleRepo({ deep: false });
+  installPreCommit(dir, ['pocp-gate', 'pocp-trailer', 'pocp-land']);
+  let h = hooksHealth(dir);
+  assert.equal(h.hooks['post-commit'], 'no pocp-deep (pre-commit)');
+  assert.ok(h.problems.some((p) => /^post-commit: .*"pocp-deep" hook, so a test change's deep check waits for the push/.test(p)), h.problems.join('\n'));
+  assert.ok(!h.problems.some((p) => p.startsWith('pre-push:')), 'with CI, the push gate only reports: not a problem');
+  localMode(dir);
+  h = hooksHealth(dir);
+  assert.ok(h.problems.some((p) => /^pre-push: .*"pocp-ship" hook, so a push is not checked/.test(p)), h.problems.join('\n'));
+  // pre-push not installed by pre-commit at all, in local mode: say how to add it there.
+  fs.rmSync(path.join(dir, '.git', 'hooks', 'pre-push'));
+  h = hooksHealth(dir);
+  assert.ok(h.problems.some((p) => /^pre-push: missing, .*default_install_hook_types and the "pocp-ship" hook/.test(p)), h.problems.join('\n'));
+});
+
+test('pocp ship --hook under pre-commit takes the push from PRE_COMMIT_* variables', () => {
+  assert.deepEqual(preCommitPushRanges({ PRE_COMMIT_FROM_REF: 'aaa', PRE_COMMIT_TO_REF: 'bbb', PRE_COMMIT_REMOTE_NAME: 'origin', PRE_COMMIT_REMOTE_BRANCH: 'refs/heads/work' }), [{ head: 'bbb', since: ['aaa'], ref: 'refs/heads/work' }]);
+  // A new branch whose history reaches a root commit: pre-commit gives the branch, not refs.
+  assert.deepEqual(preCommitPushRanges({ PRE_COMMIT_LOCAL_BRANCH: 'refs/heads/work', PRE_COMMIT_REMOTE_NAME: 'origin' }), [{ head: 'refs/heads/work', since: ['--remotes=origin'], ref: null }]);
+  assert.equal(preCommitPushRanges({}), null, 'nothing given: check everything not yet shipped');
+});
+
+test('pocp ship --hook under pre-commit: a held test change refuses the push, though git\'s refs never reach it', () => {
+  const dir = sampleRepo({ hooks: false, rules: { requirements: [{ id: 'math-tests', globs: ['src/**', 'test/**'], obligation: { kind: 'test', run: 'for f in test/*.check.mjs; do node "$f" || exit 1; done' }, source: 'author' }] } });
+  localMode(dir);
+  git(dir, 'add', '-A');
+  git(dir, '-c', 'core.hooksPath=/dev/null', 'commit', '-q', '-m', 'local mode');
+  const base = git(dir, 'rev-parse', 'HEAD');
+  git(dir, 'checkout', '-q', '-b', 'work');
+  // Weaken the test: drop the isPositive assertion.
+  write(dir, 'test/math.check.mjs', "import { add } from '../src/math.js';\nif (add(2, 3) !== 5) { console.error('add broken'); process.exit(1); }\nconsole.log('math ok');\n");
+  git(dir, 'add', '-A');
+  assert.equal(pocp(dir, ['fix', '--intent', 'tidy the test']).code, 0);
+  git(dir, '-c', 'core.hooksPath=/dev/null', 'commit', '-q', '-m', 'tidy the test');
+  const head = git(dir, 'rev-parse', 'HEAD');
+  // Before: with git's refs already read by pre-commit, "pocp ship --hook" saw nothing to push.
+  assert.equal(pocp(dir, ['ship', '--hook']).code, 0, 'no refs on stdin and no PRE_COMMIT: nothing is being pushed');
+  const r = pocp(dir, ['ship', '--hook'], { env: { PRE_COMMIT: '1', PRE_COMMIT_FROM_REF: base, PRE_COMMIT_TO_REF: head, PRE_COMMIT_REMOTE_NAME: 'origin' } });
+  assert.notEqual(r.code, 0, r.stdout + r.stderr);
+  assert.match(r.stderr, /pocp ship: NOT ready/);
+  assert.match(r.stderr, /push refused/);
 });

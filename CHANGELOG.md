@@ -58,6 +58,21 @@ Clearer holds in local mode.
   that doesn't exist; flags a `.gitignore` that hides `.proof/rules.json` or `.proof/config.json`,
   with the allow-list that fixes it.
 - README: where checks run and how hard they check are separate choices.
+- `pocp init --local` no longer writes `ci.require_up_to_date` (a GitHub branch setting) or
+  points to `pocp init --github`: local mode gets only advice that applies to it.
+- `pocp init` offers a first rule when `package.json` has a test script: run `npm test` whenever
+  a file in the source folders changes. It only says so (at a terminal it asks, default no);
+  `pocp init --test-rule` adds it, and only when `.proof/rules.json` has no rules yet.
+- **New: `pocp hooks on`** turns the hooks back on in one command: it reinstalls any hook that is
+  missing or not executable (after `pocp hooks uninstall`, say), and removes a `core.hooksPath`
+  in the repository's own git settings that points at a folder with no hooks. A folder with other
+  hooks (husky) still needs `--force`, as with `pocp hooks install`, which works as before.
+- **pre-commit framework:** two new hook ids, `pocp-deep` (queues the deep check after a commit)
+  and `pocp-ship` (the push gate), so pre-commit users get what pocp's own post-commit and pre-push
+  hooks do. Add `pre-push` to `default_install_hook_types` and both ids to
+  `.pre-commit-config.yaml`, then `pre-commit install`. `pocp ship --hook` reads the push from
+  pre-commit's `PRE_COMMIT_*` variables, since pre-commit has already read git's list of refs.
+  `pocp doctor` names a missing `pocp-deep`, and a missing `pocp-ship` in local mode.
 
 ## 1.5.3 (2026-12-01)
 

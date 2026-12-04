@@ -274,7 +274,7 @@ export function formatLayout(layout, { written = false } = {}) {
  * instead (guard.mutants 10). Projects set up before this kept the built-in default of 10,
  * which still applies when guard.mutants is absent, so an upgrade never turns deep mode off.
  */
-export function initProofDir(cwd, { deep = false, github = false, local = false } = {}) {
+export function initProofDir(cwd, { deep = false, github = false, local = false, testRule = false } = {}) {
   const root = repoRoot(cwd);
   const layout = detectTestLayout(root);
   const dir = path.join(root, PROOF_DIR);
@@ -293,7 +293,8 @@ export function initProofDir(cwd, { deep = false, github = false, local = false 
   config.guard = { mutants: deep ? DEFAULT_GUARD_MUTANTS : 0 };
   // Written out so the choice is visible: GitHub then requires a pull request to include the
   // latest base before it merges (pocp ci required --apply), so what merges is what was verified.
-  config.ci = { require_up_to_date: true };
+  // A GitHub branch setting, so local mode leaves it out (the built-in default is the same).
+  config.ci = local ? {} : { require_up_to_date: true };
   // With the GitHub workflows, the pocp status (not the verify job) is the check that must pass:
   // a wait for approval is then yellow, not a red failure (docs/STATUS.md).
   if (github) config.ci.required_checks = ['pocp'];
@@ -312,7 +313,57 @@ export function initProofDir(cwd, { deep = false, github = false, local = false 
   write('packets/.gitkeep', '');
   write('misses/.gitkeep', '');
   if (local && !configWritten) setCiMode(root, 'local');
-  return { root, created, layout, layout_written: configWritten && layout.extra.length > 0, config_created: configWritten };
+  // The first rule is only ever offered: added on --test-rule (or a yes at the terminal), never silently.
+  const first = firstRule(root, { add: testRule });
+  return { root, created, layout, layout_written: configWritten && layout.extra.length > 0, config_created: configWritten, first_rule: first };
+}
+
+// What `npm init` writes when there are no tests: a test script that only fails.
+const NPM_PLACEHOLDER_TEST = /no test specified/;
+const JS_EXT = ['js', 'mjs', 'cjs', 'jsx', 'ts', 'mts', 'cts', 'tsx'];
+
+/**
+ * The rule `pocp init` offers when the project has an npm test script: run `npm test` when the
+ * source changes. Its globs are the top-level source folders (src/, lib/, ...) or, without any,
+ * the JS/TS files tracked outside the test folders. Null when there is no usable test script.
+ */
+export function npmTestRule(cwd) {
+  const root = repoRoot(cwd);
+  let pkg = null;
+  try { pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')); } catch { return null; }
+  const script = pkg?.scripts?.test;
+  if (typeof script !== 'string' || !script.trim() || NPM_PLACEHOLDER_TEST.test(script)) return null;
+  const files = (git(root, ['ls-files', '-co', '--exclude-standard', '-z'], { trim: false, allowFail: true }) || '')
+    .split('\0').filter((f) => f && !f.startsWith(`${PROOF_DIR}/`) && !f.split('/').includes('node_modules'));
+  const dirs = [...new Set(files.filter((f) => f.includes('/')).map((f) => f.split('/')[0]))].filter((d) => SOURCE_DIRS.test(d)).sort();
+  let globs = dirs.map((d) => `${d}/**`);
+  if (!globs.length) {
+    const code = files.filter((f) => JS_EXT.some((e) => f.endsWith(`.${e}`)) && !DEFAULT_EVAL_EXCLUDE.some((gl) => matchGlob(f, gl)));
+    globs = JS_EXT.map((e) => `**/*.${e}`).filter((gl) => code.some((f) => matchGlob(f, gl)));
+  }
+  if (!globs.length) return null;
+  return { id: 'tests', globs, obligation: { kind: 'test', run: 'npm test' } };
+}
+
+/**
+ * The npm test rule as an offer: { rule, added, command } when rules.json has no requirements
+ * yet (adding it when `add`), or { rule, added: false, reason } when it has some. Null when the
+ * project has no npm test script.
+ */
+export function firstRule(cwd, { add = false } = {}) {
+  const root = repoRoot(cwd);
+  const rule = npmTestRule(root);
+  if (!rule) return null;
+  const file = path.join(root, PROOF_DIR, 'rules.json');
+  let rules;
+  try { rules = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; }
+  if (Array.isArray(rules.requirements) && rules.requirements.length) {
+    return add ? { rule, added: false, reason: `.proof/rules.json already has ${rules.requirements.length} requirement(s); add it there by hand if you want it` } : null;
+  }
+  if (!add) return { rule, added: false, command: 'pocp init --test-rule' };
+  rules.requirements = [{ ...rule, source: 'author' }];
+  createContainer(root, { links: false }).replace(`${PROOF_DIR}/rules.json`, `${JSON.stringify(rules, null, 2)}\n`);
+  return { rule, added: true };
 }
 
 /**
@@ -392,6 +443,45 @@ export function installHooks(cwd, { force = false, bin = SELF_BIN } = {}) {
   return { installed, warnings, dir, chained };
 }
 
+/**
+ * `pocp hooks on`: make git run pocp's hooks again, whatever turned them off. After
+ * `hooks uninstall`, or a hook deleted or made not executable, it installs them as `install`
+ * does. A core.hooksPath in this repository's own git settings that names a folder with no hooks
+ * (or /dev/null) only stops git running any: it is removed and the hooks go in the usual folder.
+ * A core.hooksPath folder that holds other hooks (husky) is refused as `install` refuses it,
+ * unless `force`; one that already holds pocp's hooks is refreshed there. Hooks run by the
+ * pre-commit framework are left to it. Returns installHooks' result plus { unset, health }.
+ */
+export function hooksOn(cwd, { force = false, bin = SELF_BIN } = {}) {
+  const root = repoRoot(cwd);
+  const before = hooksHealth(root);
+  if (before.managedBy === 'pre-commit') return { installed: [], warnings: [], chained: [], dir: before.dir, managedBy: 'pre-commit', unset: null, health: before };
+  const custom = configuredHooksPath(root);
+  let unset = null;
+  let ownFolder = false;
+  if (custom) {
+    const folder = path.resolve(root, custom);
+    let names = [];
+    try { names = fs.statSync(folder).isDirectory() ? fs.readdirSync(folder) : []; } catch { /* missing: no hooks */ }
+    const hooks = names.filter((n) => !n.endsWith('.sample') && !n.startsWith('.'));
+    ownFolder = hooks.some((n) => {
+      let text = '';
+      try { text = fs.readFileSync(path.join(folder, n), 'utf8'); } catch { /* a folder or unreadable: not pocp's */ }
+      return text.includes(HOOK_BEGIN) || text.includes(CHAIN_MARK);
+    });
+    if (!hooks.length) {
+      const here = git(root, ['config', '--local', '--get', 'core.hooksPath'], { allowFail: true });
+      if (here !== custom) {
+        return { installed: [], refused: `core.hooksPath is set to "${custom}" outside this repository (in your own git settings, so for every repository), and that folder holds no hooks, so git runs none. Remove it there (git config --global --unset core.hooksPath), then run "pocp hooks on" again` };
+      }
+      git(root, ['config', '--local', '--unset', 'core.hooksPath']);
+      unset = custom;
+    }
+  }
+  const r = installHooks(root, { force: force || ownFolder, bin });
+  return { ...r, unset, health: r.refused ? null : hooksHealth(root) };
+}
+
 export function uninstallHooks(cwd) {
   const root = repoRoot(cwd);
   const dir = hooksDir(root);
@@ -426,6 +516,10 @@ export function hooksHealth(cwd) {
   const preCommitConfig = path.join(root, '.pre-commit-config.yaml');
   const pcConfig = fs.existsSync(preCommitConfig) ? fs.readFileSync(preCommitConfig, 'utf8') : '';
   let managedBy = null;
+  // pre-push is the gate only in local mode (with CI, CI is): elsewhere, and in setups made
+  // before it existed, a pre-push hook without pocp is not a problem. "pocp hooks install" adds it.
+  let localMode = false;
+  try { localMode = JSON.parse(fs.readFileSync(path.join(root, PROOF_DIR, 'config.json'), 'utf8')).ci?.mode === 'local'; } catch { /* no config: not local mode */ }
   for (const name of Object.keys(HOOKS)) {
     const file = path.join(dir, name);
     if (!fs.existsSync(file)) {
@@ -436,13 +530,13 @@ export function hooksHealth(cwd) {
     // Installed by the pre-commit framework (`pre-commit install`), which runs pocp from the
     // hook ids in .pre-commit-hooks.yaml instead of pocp's own block.
     if (text.includes(PRE_COMMIT_MARK)) {
-      const id = PRE_COMMIT_HOOK_IDS[name];
-      if (new RegExp(`\\bid:\\s*["']?${id}\\b`).test(pcConfig)) {
-        hooks[name] = 'ok (pre-commit)';
-        managedBy = 'pre-commit';
-      } else {
-        hooks[name] = 'no pocp block';
-        problems.push(`${name}: run by the pre-commit framework, but .pre-commit-config.yaml has no "${id}" hook (add it, then run pre-commit install)`);
+      const ids = PRE_COMMIT_HOOK_IDS[name];
+      const missing = ids.filter((id) => !new RegExp(`\\bid:\\s*["']?${id}\\b`).test(pcConfig));
+      if (missing.length < ids.length) managedBy = 'pre-commit';
+      if (!missing.length) hooks[name] = 'ok (pre-commit)';
+      else {
+        hooks[name] = missing.length === ids.length ? 'no pocp block' : `no ${missing.join(', ')} (pre-commit)`;
+        if (name !== 'pre-push' || localMode) problems.push(`${name}: run by the pre-commit framework, but .pre-commit-config.yaml has no ${missing.map((id) => `"${id}"`).join(' or ')} hook${missing.includes('pocp-deep') ? ", so a test change's deep check waits for the push" : ''}${name === 'pre-push' ? ', so a push is not checked' : ''} (add it, then run pre-commit install)`);
       }
       continue;
     }
@@ -464,13 +558,13 @@ export function hooksHealth(cwd) {
   }
   const installed = Object.values(hooks).some((v) => v !== 'missing' && v !== 'no pocp block');
   if (installed) {
-    // pre-push is the gate only in local mode (with CI, CI is): elsewhere, and in setups made
-    // before it existed, a missing one is not a problem. "pocp hooks install" adds it.
-    let localMode = false;
-    try { localMode = JSON.parse(fs.readFileSync(path.join(root, PROOF_DIR, 'config.json'), 'utf8')).ci?.mode === 'local'; } catch { /* no config: not local mode */ }
     for (const [name, st] of Object.entries(hooks)) {
-      if (name === 'pre-push' && st === 'missing') {
-        if (localMode && managedBy !== 'pre-commit') problems.push('pre-push: missing, so a push is not checked (run "pocp hooks install")');
+      if (name === 'pre-push' && (st === 'missing' || st === 'no pocp block')) {
+        if (localMode && !problems.some((p) => p.startsWith('pre-push:'))) {
+          problems.push(managedBy === 'pre-commit'
+            ? 'pre-push: missing, so a push is not checked (add pre-push to default_install_hook_types and the "pocp-ship" hook to .pre-commit-config.yaml, then run pre-commit install)'
+            : `pre-push: ${st}, so a push is not checked (run "pocp hooks on")`);
+        }
         continue;
       }
       if (st === 'missing' && managedBy === 'pre-commit') problems.push(`${name}: missing (add ${name} to default_install_hook_types in .pre-commit-config.yaml, then run pre-commit install)`);
@@ -483,7 +577,8 @@ export function hooksHealth(cwd) {
 // pre-commit (https://pre-commit.com) writes this line into every hook it installs.
 const PRE_COMMIT_MARK = '# File generated by pre-commit';
 // The hook ids in .pre-commit-hooks.yaml that do each git hook's job.
-export const PRE_COMMIT_HOOK_IDS = Object.freeze({ 'pre-commit': 'pocp-gate', 'prepare-commit-msg': 'pocp-trailer', 'post-commit': 'pocp-land' });
+// post-commit takes two: pocp-land records the landing, pocp-deep queues the deep check.
+export const PRE_COMMIT_HOOK_IDS = Object.freeze({ 'pre-commit': ['pocp-gate'], 'prepare-commit-msg': ['pocp-trailer'], 'post-commit': ['pocp-land', 'pocp-deep'], 'pre-push': ['pocp-ship'] });
 
 // The GitHub workflows a project copies to run POCP in CI (examples/github), written by
 // `pocp init --github` with the action pinned to this POCP's release.

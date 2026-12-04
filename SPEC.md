@@ -672,8 +672,9 @@ shebang such as node or python, where the block would be a syntax error, or one 
 `exec` or `exit`, where the block might never run) is chained: it moves to
 `<hook>.pre-pocp` and pocp installs a hook that runs it first (so formatters see the commit
 first; a failure still stops it), then pocp's step. Reinstalling changes nothing, and
-`pocp hooks uninstall` moves the original back. Hooks an older pocp appended to such a hook
-are reported by `pocp hooks status` and `pocp doctor`, and repaired by `pocp hooks install`.
+`pocp hooks uninstall` moves the original back, and `pocp hooks on` turns them all back on.
+Hooks an older pocp appended to such a hook are reported by `pocp hooks status` and
+`pocp doctor`, and repaired by `pocp hooks install`.
 
 **Hooks without pocp.** The hooks look for pocp in `POCP_BIN`, then the project's own
 `node_modules/.bin/pocp`, then `PATH`, then the pocp that installed them (its absolute path is
@@ -1030,6 +1031,8 @@ disables it). The module's default export may provide `name`, `requirementsFor`,
 pocp init [--hooks]               create .proof/ (and install git hooks with --hooks)
 pocp hooks install|uninstall|status  manage the git hooks; status reports a hook git would skip
                                   (missing or not executable). Refuses a shared core.hooksPath without --force
+pocp hooks on [--force]           turn the hooks back on: reinstalls what is missing or not executable, and
+                                  removes a core.hooksPath (this repository's own) that names a folder with no hooks
 pocp rules check                  validate rules.json
 pocp open --intent … --touch …    open a packet (adds required obligations; --draft)
 pocp add <packet> --test "…"      add an obligation (also --command, --probe, --manual)
@@ -1128,7 +1131,10 @@ catch rate rather than one inferred from history.
 
 All are thin wrappers around `pocp gate --json` and friends.
 
-- **Git hooks:** `pre-commit` (gate), `prepare-commit-msg` (trailer), `post-commit` (land).
+- **Git hooks:** `pre-commit` (gate), `prepare-commit-msg` (trailer), `post-commit` (land, and
+  queue the deep check), `pre-push` (`pocp ship`). For the pre-commit framework,
+  `.pre-commit-hooks.yaml` gives the same steps as the hook ids `pocp-gate`, `pocp-trailer`,
+  `pocp-land`, `pocp-deep` and `pocp-ship`.
 - **Coding agents:** any harness with pre-edit or pre-commit hooks calls `pocp gate --json`
   and shows the reasons to the agent. A pre-edit hook can require a packet before files
   matching `triggers.globs` are edited. Examples are provided for common harnesses.

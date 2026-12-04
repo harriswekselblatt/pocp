@@ -71,14 +71,14 @@ Run `/pocp:setup` in a repository that doesn't use POCP yet: Claude finds your t
 **pre-commit.** If you manage hooks with [pre-commit](https://pre-commit.com), use POCP's hooks instead of `pocp init --hooks`:
 
 ```yaml
-default_install_hook_types: [pre-commit, prepare-commit-msg, post-commit]
+default_install_hook_types: [pre-commit, prepare-commit-msg, post-commit, pre-push]
 repos:
   - repo: https://github.com/harriswekselblatt/pocp
     rev: v1.5.3
-    hooks: [{ id: pocp-gate }, { id: pocp-trailer }, { id: pocp-land }]
+    hooks: [{ id: pocp-gate }, { id: pocp-trailer }, { id: pocp-land }, { id: pocp-deep }, { id: pocp-ship }]
 ```
 
-Then `pre-commit install`. `pocp doctor` recognises them.
+Then `pre-commit install`. `pocp doctor` recognises them. `pocp-deep` queues the deep check of a test change after the commit, and `pocp-ship` checks a push (in local mode it refuses one while a test change is held), as pocp's own post-commit and pre-push hooks do. pre-commit checks only the first branch of a push that sends several.
 
 ## Evaluation
 

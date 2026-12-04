@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as g from './git.js';
 import { matchGlob } from './glob.js';
-import { GITHUB_WORKFLOWS, hooksHealth, INSTALL_HINT, LEGACY_GITHUB_WORKFLOWS, recordedBin } from './init.js';
+import { GITHUB_WORKFLOWS, hooksHealth, INSTALL_HINT, LEGACY_GITHUB_WORKFLOWS, PRE_COMMIT_HOOK_IDS, recordedBin } from './init.js';
 import { LOCAL_MODE_TRADE, STATUS_CHECK, listWorkflows, localVerifyCommand, protectionGaps, reporterIdentityNote, requiredChecksPlan, verifyBase } from './ci-github.js';
 import { validateRules } from './rules.js';
 import { policyKeyWarnings } from './schema.js';
@@ -149,7 +149,7 @@ export async function runDoctor(engine, { base, offline = false } = {}) {
       fix: `pocp hooks install (it moves the original hook to <hook>.pre-pocp and chains it: the original runs first, then pocp)`,
     });
   } else if (h.problems.length) add({ id: 'hooks', status: 'problem', what: h.problems.join('; '), why: 'git skips a hook that is missing or not executable', fix: h.managedBy === 'pre-commit' ? 'add the missing pocp hook ids to .pre-commit-config.yaml, then pre-commit install' : 'pocp hooks install' });
-  else if (h.managedBy === 'pre-commit') add({ id: 'hooks', status: 'ok', what: 'hooks run through the pre-commit framework (pocp-gate, pocp-trailer, pocp-land), which installs pocp for them' });
+  else if (h.managedBy === 'pre-commit') add({ id: 'hooks', status: 'ok', what: `hooks run through the pre-commit framework (${Object.entries(h.hooks).filter(([, st]) => st === 'ok (pre-commit)').flatMap(([n]) => PRE_COMMIT_HOOK_IDS[n]).join(', ')}), which installs pocp for them` });
   else {
     // The order the hooks use: POCP_BIN, the project's own copy, PATH, then the pocp that installed them.
     const local = fs.existsSync(path.join(root, 'node_modules', '.bin', 'pocp')) ? 'node_modules/.bin/pocp' : '';

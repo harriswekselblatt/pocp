@@ -53,7 +53,7 @@ export const COMMANDS = {
   version: { summary: 'print the version', usage: ['version'], flags: {} },
   init: {
     summary: 'create .proof/, and optionally the git hooks and GitHub workflows',
-    usage: ['init [--hooks] [--github | --local] [--no-live] [--force] [--deep] [--pocp-ref <tag|sha>] [--badge]'],
+    usage: ['init [--hooks] [--github | --local] [--no-live] [--force] [--deep] [--test-rule] [--pocp-ref <tag|sha>] [--badge]'],
     flags: {
       hooks: bool('install the git hooks'),
       local: bool('local mode: the git hooks are the gate and no CI is expected (ci.mode "local"); implies --hooks'),
@@ -61,6 +61,7 @@ export const COMMANDS = {
       'no-live': bool('with --github: leave the pocp status off (report-only)'),
       force: bool('replace existing hooks and workflow files'),
       deep: bool('test guard plants 10 bugs per test edit (guard.mutants 10); slower'),
+      'test-rule': bool('add the first rule init offers when package.json has a test script: run "npm test" when the source changes (only if .proof/rules.json has no rules yet)'),
       'pocp-ref': str('tag|sha', 'pin the workflows to this POCP release instead of this one'),
       badge: bool('print a README badge to paste (at a terminal, a first init asks instead, default no)'),
     },
@@ -115,8 +116,8 @@ export const COMMANDS = {
   },
   hooks: {
     summary: 'manage and check the pre-commit, prepare-commit-msg, post-commit and pre-push hooks',
-    usage: ['hooks install|uninstall|status [--force]'],
-    flags: { force: bool('install: replace hooks pocp cannot chain') },
+    usage: ['hooks on [--force]   (turn them back on, whatever turned them off)', 'hooks install|uninstall|status [--force]'],
+    flags: { force: bool('install, on: install into a core.hooksPath folder that holds other hooks') },
   },
   rules: { summary: 'validate .proof/rules.json and .proof/config.json', usage: ['rules check'], engine: true, flags: {} },
   open: {
@@ -169,7 +170,7 @@ export const COMMANDS = {
   },
   ship: {
     summary: 'before a push or merge: every test change committed as "deep check pending" must be clean or approved; runs what is still pending',
-    usage: ['ship [<base>..<head>] [--no-run] [--jobs <n>]', 'ship --hook <remote>   (the pre-push hook; refs on stdin)'],
+    usage: ['ship [<base>..<head>] [--no-run] [--jobs <n>]', 'ship --hook <remote>   (the pre-push hook; refs on stdin, or from the pre-commit framework\'s PRE_COMMIT_* variables)'],
     engine: true,
     flags: { hook: bool('run as the pre-push hook (the remote\'s name follows; refs on stdin)'), 'no-run': bool('only report: run nothing'), jobs: str('n', 'checks at once (default 2)') },
   },

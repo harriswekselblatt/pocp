@@ -1,12 +1,13 @@
-# POCP for the pre-commit framework (https://pre-commit.com). Use all three, as pocp's own
-# hooks do: the gate checks the commit, the trailer adds its Proof-Of-Change line, and land
-# records it. In your .pre-commit-config.yaml:
+# POCP for the pre-commit framework (https://pre-commit.com). Use all five, as pocp's own
+# hooks do: the gate checks the commit, the trailer adds its Proof-Of-Change line, land records
+# it, deep queues the deep check of a test change after the commit, and ship checks a push (in
+# local mode it refuses one while a test change is held). In your .pre-commit-config.yaml:
 #
-#   default_install_hook_types: [pre-commit, prepare-commit-msg, post-commit]
+#   default_install_hook_types: [pre-commit, prepare-commit-msg, post-commit, pre-push]
 #   repos:
 #     - repo: https://github.com/harriswekselblatt/pocp
 #       rev: v1.5.3
-#       hooks: [{ id: pocp-gate }, { id: pocp-trailer }, { id: pocp-land }]
+#       hooks: [{ id: pocp-gate }, { id: pocp-trailer }, { id: pocp-land }, { id: pocp-deep }, { id: pocp-ship }]
 #
 # Then `pre-commit install`. Run `pocp init` (without --hooks) for the .proof/ setup.
 - id: pocp-gate
@@ -35,3 +36,21 @@
   pass_filenames: false
   always_run: true
   stages: [post-commit]
+- id: pocp-deep
+  name: POCP deep check
+  description: Queues the deep check of a test change; it runs after the commit, in the background.
+  entry: pocp deep enqueue --quiet
+  language: node
+  language_version: system
+  pass_filenames: false
+  always_run: true
+  stages: [post-commit]
+- id: pocp-ship
+  name: POCP ship
+  description: Checks a push. In local mode it refuses one while a test change is neither clean nor approved.
+  entry: pocp ship --hook
+  language: node
+  language_version: system
+  pass_filenames: false
+  always_run: true
+  stages: [pre-push]
