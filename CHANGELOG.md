@@ -82,6 +82,9 @@ Clearer holds in local mode.
   `.pre-commit-config.yaml`, then `pre-commit install`. `pocp ship --hook` reads the push from
   pre-commit's `PRE_COMMIT_*` variables, since pre-commit has already read git's list of refs.
   `pocp doctor` names a missing `pocp-deep`, and a missing `pocp-ship` in local mode.
+- **A new `snapshot.link` folder needs policy approval.** A linked folder isn't in the commit, so
+  adding one let checks run on code the commit doesn't contain. It now counts as loosening the
+  policy: until approved (`--accept-policy-change`), checks run without the new folder linked.
 
 ## 1.5.3 (2026-12-01)
 

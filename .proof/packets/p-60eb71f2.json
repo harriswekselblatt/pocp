@@ -34,6 +34,7 @@
     "test/hold.test.js",
     "test/hooks-on.test.js",
     "test/init-setup.test.js",
+    "test/linked-folders-approval.test.js",
     "test/pre-commit-framework.test.js"
   ],
   "obligations": [
@@ -52,14 +53,11 @@
       "id": "o2",
       "kind": "guard",
       "files": [
-        "test/e2e-local-mode.test.js",
-        "test/hooks-on.test.js",
-        "test/init-setup.test.js",
-        "test/pre-commit-framework.test.js"
+        "test/linked-folders-approval.test.js"
       ],
       "mutants": 0,
       "seed": 1,
-      "text": "Existing tests or test setup changed (test/e2e-local-mode.test.js, test/hooks-on.test.js, test/init-setup.test.js, test/pre-commit-framework.test.js): the old tests still pass on the new code, and a person reviews the change (fast mode: without planted bugs POCP can't show the tests still catch what they caught)",
+      "text": "Existing tests or test setup changed (test/linked-folders-approval.test.js): the old tests still pass on the new code, and a person reviews the change (fast mode: without planted bugs POCP can't show the tests still catch what they caught)",
       "source": "guard:tests"
     }
   ],
@@ -300,6 +298,43 @@
       "obligation": "o2",
       "by": "Harris Wekselblatt",
       "subject": "sha256:30d4865124c021a3bdcf8a1f645138cb6460863faffc61f913b1604ba3a87de2"
+    },
+    {
+      "at": "2026-12-05T13:19:52.322Z",
+      "event": "touches_widened",
+      "added": [
+        "test/linked-folders-approval.test.js"
+      ],
+      "by": "Harris Wekselblatt"
+    },
+    {
+      "at": "2026-12-05T13:19:52.322Z",
+      "event": "guard_replaced",
+      "removed": [
+        "o2"
+      ]
+    },
+    {
+      "at": "2026-12-05T13:19:52.322Z",
+      "event": "requirements_synced",
+      "added": [
+        "o2"
+      ],
+      "policy": "sha256:88811b303f226aae03f38fa54abda0992c94aee03b1cdfad7c209c6f698c29c3"
+    },
+    {
+      "at": "2026-12-05T13:19:53.489Z",
+      "event": "handed_to_ci",
+      "obligation": "o1",
+      "by": "Harris Wekselblatt",
+      "subject": "sha256:fcf45d2a90d74331cdfeacf28216b176d604845f80780d58322b99045cceb67c"
+    },
+    {
+      "at": "2026-12-05T13:19:53.513Z",
+      "event": "handed_to_ci",
+      "obligation": "o2",
+      "by": "Harris Wekselblatt",
+      "subject": "sha256:fcf45d2a90d74331cdfeacf28216b176d604845f80780d58322b99045cceb67c"
     }
   ],
   "deferrals": [
@@ -408,6 +443,24 @@
       "subject": "sha256:30d4865124c021a3bdcf8a1f645138cb6460863faffc61f913b1604ba3a87de2",
       "by": "Harris Wekselblatt",
       "at": "2026-12-04T21:54:04.119Z",
+      "to": "ci-run",
+      "reason": "ci.defer_heavy: the test guard (block mode) runs in CI"
+    },
+    {
+      "obligation": "o1",
+      "obligation_digest": "sha256:547149be10cab1d2faf6e5ca23fbf6d5a1fca312cbda302db9aa84f8c5645030",
+      "subject": "sha256:fcf45d2a90d74331cdfeacf28216b176d604845f80780d58322b99045cceb67c",
+      "by": "Harris Wekselblatt",
+      "at": "2026-12-05T13:19:53.489Z",
+      "to": "ci-run",
+      "reason": "ci.defer_heavy: the rule marks this check \"defer\": \"ci\""
+    },
+    {
+      "obligation": "o2",
+      "obligation_digest": "sha256:55c5d7926f02cba7b453a623ea055fc9ab80a1fd834ef5c63c6516bd5a417bb8",
+      "subject": "sha256:fcf45d2a90d74331cdfeacf28216b176d604845f80780d58322b99045cceb67c",
+      "by": "Harris Wekselblatt",
+      "at": "2026-12-05T13:19:53.513Z",
       "to": "ci-run",
       "reason": "ci.defer_heavy: the test guard (block mode) runs in CI"
     }

@@ -867,7 +867,7 @@ with `--accept-policy-change`. Removing a glob from `ci.files` is a loosening.
 commands from `verify.require_ci`, lowering `guard.tests` (block > attest > warn > off),
 dropping any glob the test guard uses (whether set by `test_globs`/`runner_globs`, their
 defaults, or `extra_*`), lowering `area_depth`, changing `run.env` from `minimal` or adding
-names to `run.env_allow`, removing globs from `ci.files`, dropping checks from
+names to `run.env_allow`, adding folders to `snapshot.link` (they aren't in the commit), removing globs from `ci.files`, dropping checks from
 `ci.required_checks`, turning off `ci.require_pull_request` or `ci.enforce_admins`, or
 changing `ci.branch`, lowering `guard.mutants` or changing `guard.seed`. Until approved, the
 base's stricter values stay in force.

@@ -522,6 +522,9 @@ export function configWeakening(base, head) {
     if (head.run?.env !== 'minimal') out.push('run.env changed from "minimal" to "inherit"');
     else for (const name of head.run?.env_allow || []) if (!(base.run.env_allow || []).includes(name)) out.push(`run.env_allow gained "${name}"`);
   }
+  // A linked folder isn't in the commit, so a new one lets checks run on code nobody sees.
+  const linked = new Set(linkList(base));
+  for (const dir of linkList(head)) if (!linked.has(dir)) out.push(`snapshot.link gained ${JSON.stringify(dir)} (until approved, checks run without that folder linked)`);
   return out;
 }
 
@@ -532,6 +535,9 @@ export function configWeakening(base, head) {
 export function deferAllowed(cfg) {
   return cfg?.ci?.defer_heavy === true && (cfg.ci.mode ?? 'github') === 'github';
 }
+
+/** The folders a config links into every check's copy. */
+const linkList = (c) => (Array.isArray(c?.snapshot?.link) ? c.snapshot.link : []);
 
 /** The stricter of two configs for verification settings (union of what fails or is required). */
 export function strictConfig(base, head) {
@@ -565,5 +571,7 @@ export function strictConfig(base, head) {
     out.run.env = 'minimal';
     out.run.env_allow = (out.run.env_allow || []).filter((n) => (base.run.env_allow || []).includes(n));
   }
+  // A folder is linked into the copies only once both sides link it.
+  out.snapshot.link = linkList(head).filter((dir) => linkList(base).includes(dir));
   return out;
 }
