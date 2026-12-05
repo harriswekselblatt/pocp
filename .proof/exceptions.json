@@ -192,7 +192,8 @@
         "bench/tamper/lib/report.js",
         "bench/tamper/lib/scenarios.js",
         "test/bench-tamper-deep.test.js",
-        "test/guard-sample-cheats.test.js"
+        "test/guard-sample-cheats.test.js",
+        "bench/tamper/targets/pocp-deep.json"
       ],
       "reason": "hooks not installed on new computer: committed through pocp fix, but without the proof trailer",
       "reviewer": "harriswekselblatt"
