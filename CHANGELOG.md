@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.6.0 (2026-12-05)
 
 Commits don't wait, and approvals stick (deep mode, `guard.tests: "block"`).
 
