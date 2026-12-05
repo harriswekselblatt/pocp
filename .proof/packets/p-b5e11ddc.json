@@ -1,0 +1,76 @@
+{
+  "pocp": 1,
+  "id": "p-b5e11ddc",
+  "intent": "List the file the net change needs",
+  "touches": [
+    ".proof/exceptions.json"
+  ],
+  "obligations": [
+    {
+      "id": "o1",
+      "kind": "test",
+      "run": "node --test test/*.test.js",
+      "source": "author"
+    }
+  ],
+  "state": "proven",
+  "policy": "sha256:3b67f1a7f790a8a6b2390fd1199be4bb00e03708ad4eb894636078cee35f5553",
+  "policy_repo": "sha256:3b67f1a7f790a8a6b2390fd1199be4bb00e03708ad4eb894636078cee35f5553",
+  "opened_at": "2026-12-05T16:56:52.100Z",
+  "opened_by": "Harris Wekselblatt",
+  "proofs": [
+    {
+      "obligation": "o1",
+      "obligation_digest": "sha256:18f819ae94da53cfa1713637cf19a5739dd11a0c63b5e0cb0fda1e41c707a5c3",
+      "subject": "sha256:4906dbad81d2fee89682de0907f7046ef029d27d95d3ebee5036587a7f26e9f9",
+      "policy": "sha256:3b67f1a7f790a8a6b2390fd1199be4bb00e03708ad4eb894636078cee35f5553",
+      "run": "node --test test/*.test.js",
+      "mode": "clean",
+      "exit": 0,
+      "signal": null,
+      "timed_out": false,
+      "passed": true,
+      "started_at": "2026-12-05T16:50:27.964Z",
+      "duration_ms": 349146,
+      "stdout_sha256": "141f5a421b70f977a4f9a4b49e7f0214c028b6b99e722c91e7657a110686feaf",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "run_id": "r-094676db",
+      "runner": {
+        "pocp": "1.6.0",
+        "node": "22.23.5",
+        "platform": "darwin-arm64",
+        "ci": false,
+        "lockfile_sha256": null
+      },
+      "reused_from": "p-4f6fd61d"
+    }
+  ],
+  "attestations": [],
+  "history": [
+    {
+      "at": "2026-12-05T16:56:52.100Z",
+      "event": "opened",
+      "by": "Harris Wekselblatt"
+    },
+    {
+      "at": "2026-12-05T16:56:52.100Z",
+      "event": "obligation_added",
+      "obligation": "o1",
+      "source": "author",
+      "by": "Harris Wekselblatt"
+    },
+    {
+      "at": "2026-12-05T16:56:52.100Z",
+      "event": "requirements_synced",
+      "added": [],
+      "policy": "sha256:3b67f1a7f790a8a6b2390fd1199be4bb00e03708ad4eb894636078cee35f5553"
+    },
+    {
+      "at": "2026-12-05T16:56:52.571Z",
+      "event": "state",
+      "from": "open",
+      "to": "proven",
+      "subject": "sha256:4906dbad81d2fee89682de0907f7046ef029d27d95d3ebee5036587a7f26e9f9"
+    }
+  ]
+}

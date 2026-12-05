@@ -38,14 +38,16 @@ Commit the dependency before you start the adoption branch: the adoption pull re
 
 **GitHub CI** (`--github`, above). Run it once the GitHub repository exists, `origin` points at it and `gh` is logged in: `init` then writes the workflows, creates the approval labels and turns on the `pocp` status, which is green when verified, yellow while waiting for a maintainer's approval label and red on a real failure ([docs/STATUS.md](docs/STATUS.md)). Once the workflows are merged, `npx pocp ci required --apply` makes GitHub block merges until `pocp` is green. CI re-runs every check on a clean machine, and approvals are a maintainer's label. The trade: each pull request costs about one extra test run of Actions minutes, and on a free plan's private repository nothing blocks a merge.
 
-**Local mode, no CI.** `npx pocp init --local` instead of `--github`, or `npx pocp ci off` on a repository that already has the workflows (`pocp ci on` reverses it). The git hooks are the gate and CI costs nothing. The trade: nothing re-runs the checks on another machine, nothing blocks a merge, and `git commit --no-verify` skips the gate unless you run `npx pocp verify --require-coverage --rerun main..HEAD` before you merge. Approvals are `--accept-*` flags on that command, so anything that can run commands on your machine, an agent included, can give them. `pocp doctor` suggests it when Actions jobs aren't starting for billing reasons. In local mode, `pocp ci off` and `pocp doctor` also find your other workflows that fail only because GitHub doesn't start their jobs for billing (no Actions minutes left, or a spending limit reached), and list each one with its latest run and GitHub's message. They then ask once before disabling them on GitHub. The workflow files stay as they are, and `gh workflow enable <file>` turns each back on. Without a terminal, or with `--json`, they only report, unless you pass `--disable-billing-failed`.
+**Two separate choices.** Where checks run (GitHub CI or local mode) and how hard they check (fast or deep mode) are independent: a private repository without CI can still use deep mode.
+
+**Local mode, no CI.** `npx pocp init --local` instead of `--github`, or `npx pocp ci off` on a repository that already has the workflows (`pocp ci on` reverses it). The git hooks are the gate and CI costs nothing. The trade: nothing re-runs the checks on another machine, nothing blocks a merge, and `git commit --no-verify` skips the gate unless you run `npx pocp verify --require-coverage --rerun main..HEAD` before you merge. When POCP holds a change it prints that command with the right flags after "you approve with:"; run it yourself after reading why. Approvals are `--accept-*` flags on that command, so anything that can run commands on your machine, an agent included, can give them. `pocp doctor` suggests it when Actions jobs aren't starting for billing reasons. In local mode, `pocp ci off` and `pocp doctor` also find your other workflows that fail only because GitHub doesn't start their jobs for billing (no Actions minutes left, or a spending limit reached), and list each one with its latest run and GitHub's message. They then ask once before disabling them on GitHub. The workflow files stay as they are, and `gh workflow enable <file>` turns each back on. Without a terminal, or with `--json`, they only report, unless you pass `--disable-billing-failed`.
 
 **The reporter's own GitHub App** (optional, on top of GitHub CI). By default the `pocp` status is posted as GitHub Actions, like any workflow, so a branch pushed to your repository, by an agent using your token for example, can edit a workflow and post its own `pocp: success`. Giving the reporter its own App, with its key in an environment only the default branch can use, and requiring `pocp` from that App closes this. The trade: three setup steps, and it needs a public repository or GitHub Pro or Team ([docs/STATUS.md](docs/STATUS.md#give-the-reporter-its-own-identity)).
 
 **On another CI** (GitLab, Jenkins, plain shell). In CI: keep your existing test step, and add:
 
 ```bash
-npm install --prefix "$HOME/.pocp" --no-save --ignore-scripts proof-of-change@1.5.3
+npm install --prefix "$HOME/.pocp" --no-save --ignore-scripts proof-of-change@1.6.0
 node "$HOME/.pocp/node_modules/proof-of-change/bin/pocp.js" verify origin/main..HEAD --require-coverage --rerun
 ```
 
@@ -69,14 +71,14 @@ Run `/pocp:setup` in a repository that doesn't use POCP yet: Claude finds your t
 **pre-commit.** If you manage hooks with [pre-commit](https://pre-commit.com), use POCP's hooks instead of `pocp init --hooks`:
 
 ```yaml
-default_install_hook_types: [pre-commit, prepare-commit-msg, post-commit]
+default_install_hook_types: [pre-commit, prepare-commit-msg, post-commit, pre-push]
 repos:
   - repo: https://github.com/harriswekselblatt/pocp
-    rev: v1.5.3
-    hooks: [{ id: pocp-gate }, { id: pocp-trailer }, { id: pocp-land }]
+    rev: v1.6.0
+    hooks: [{ id: pocp-gate }, { id: pocp-trailer }, { id: pocp-land }, { id: pocp-deep }, { id: pocp-ship }]
 ```
 
-Then `pre-commit install`. `pocp doctor` recognises them.
+Then `pre-commit install`. `pocp doctor` recognises them. `pocp-deep` queues the deep check of a test change after the commit, and `pocp-ship` checks a push (in local mode it refuses one while a test change is held), as pocp's own post-commit and pre-push hooks do. pre-commit checks only the first branch of a push that sends several.
 
 ## Evaluation
 

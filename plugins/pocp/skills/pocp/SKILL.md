@@ -22,6 +22,10 @@ the checks itself and ties each result to the exact staged code.
   packet. Then `git commit`. Run it again after every change; it never re-runs a check that
   already passed (or failed) on the same code.
 - If a check fails, fix the code, not the tests, and run `pocp fix` again.
+- If `pocp fix` says a test change is committed as *deep check pending*, commit and carry on:
+  the old tests pass on the new code, and POCP checks the new tests with planted bugs after the
+  commit, in the background. It is not passed yet, so never describe it as passed. Nobody has to
+  do anything unless that check finds something.
 - If `pocp fix` says a check was *handed to CI* (`ci.defer_heavy`), it did not run here and is
   not proven: CI runs it before merge, and a failure there is yours to fix. Never describe it as
   passed. `pocp fix --no-defer` runs it here first.
@@ -30,6 +34,16 @@ the checks itself and ties each result to the exact staged code.
 - `pocp attest <packet> <obligation> --by <name>` records a manual sign-off. Only attest what
   was actually reviewed, by the person who reviewed it. Attestations are named and visible in
   the commit. `pocp fix` never attests.
+
+**At the start of a session, and before a push or merge**
+
+- Run `pocp status` when you start. It says what earlier commits' deep checks found: passed,
+  still running, or *HELD, needs your decision*. Tell the user about anything held before you
+  do other work. The next `pocp fix` says it too.
+- Before a push or a merge, run `pocp ship`. It runs any deep check still pending (this can take
+  a while: say so first), and says "ready" or what is held. It never pushes. `git push` runs the
+  same check. If a deep check found that a test of yours got weaker, the usual fix is to put the
+  assertions back in a new commit, not to ask for an approval.
 
 **When a block needs a person**
 
@@ -52,6 +66,30 @@ own it is never enough. The full reason is the `why:` lines and the approve comm
 hold comment on the pull request (it also names the files and test lines to look at). Don't
 shorten, soften or reword it, and never hand over a bare label command or the status line
 alone: the person adding the label needs to know what they are accepting.
+
+**In local mode** (`ci.mode` "local": no CI, no labels)
+
+The person approves a held test change by running `pocp approve` themselves, in their own
+terminal. It shows what changed and what POCP found, and asks them to type one word. `pocp fix`,
+`pocp gate`, `pocp ship` and the hooks print the command after "you approve with:" or "the one
+action:", and `--json` gives it as `hold.command`, with `hold.who` saying who may run it. (A
+loosening of the rules is approved with the `pocp verify` command printed the same way.) As soon
+as POCP holds a change, and before the user asks how, tell them in plain words:
+
+1. that the change is held and that only they can approve it;
+2. what is held and why, in POCP's words (`hold.items[].reason`, or the `found:` and `why:`
+   lines of `pocp ship`), and what approving means (`hold.items[].means`);
+3. the one command, in a code block, to run in their own terminal after reading why.
+
+An approval sticks to that exact test change: later commits don't ask again, and editing those
+tests again does. Say so, so the user knows they won't be asked twice for the same thing.
+
+Many users don't read code or use a terminal, so offer to walk them through it, but never run
+`pocp approve`, an `--accept-*` flag, or `pocp approvals --approve` yourself, never write or edit
+POCP's saved results or approvals, and never say you will "handle the sign-off". `pocp approve`
+refuses when an agent runs it; don't look for a way round that. Don't ask "have you approved
+packet p-…?": the user can't know what that means. If a check didn't finish (a timeout), re-run
+it (`pocp ship`) or find the hang first; ask the person only when it still can't finish.
 
 **Never**
 

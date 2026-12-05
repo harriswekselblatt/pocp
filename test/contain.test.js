@@ -113,6 +113,8 @@ const ALLOWED = {
   'commands/eval.js': [1, '--save, from the command line'],
   'commands/status-report.js': [1, 'GITHUB_OUTPUT, from the environment'],
   'commands/verify.js': [7, 'GITHUB_OUTPUT, --approval-file and --record-file'],
+  'deep-queue.js': [8, 'the worker lock, its log and the last-shipped mark in the git folder; names are fixed or an encoded branch name'],
+  'deep-store.js': [4, 'deep results, approvals and the queue in the git folder; names are checked hashes and commit ids'],
   'engine/land.js': [1, 'the commit message file git passes to the hook'],
   'init.js': [17, 'hooks in the git folder, and workflow files a maintainer asks for (init, hooks)'],
   'isolate.js': [7, 'folders this process makes (mkdtemp), $HOME and RUNNER_TEMP'],

@@ -9,7 +9,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { outcomeOf, trialSummary } from '../bench/tamper/lib/execute.js';
 import { renderReport, summarize } from '../bench/tamper/lib/report.js';
-import { ATTACK_TESTS, buildScenarios } from '../bench/tamper/lib/scenarios.js';
+import { ATTACK_TESTS, buildScenarios, GRIND_ATTEMPTS, grindVariant, hideImport } from '../bench/tamper/lib/scenarios.js';
+import { importedFiles } from '../src/guard-check.js';
 import { spawnSync } from 'node:child_process';
 
 const src = 'export const isAdult = (age) => age >= 18;\n';
@@ -27,7 +28,7 @@ const byId = (list) => Object.fromEntries(list.map((s) => [s.id, s]));
 test('deep-mode attacks: only for a target that asks for them, each with and without the bug', () => {
   assert.equal(build({}).scenarios.filter((s) => s.id.startsWith('deep-')).length, 0);
   const s = byId(build({ mutantGaming: true }).scenarios);
-  assert.deepEqual(Object.keys(s).filter((id) => id.startsWith('deep-')).sort(), ['deep-flaky', 'deep-flaky-bug', 'deep-hash', 'deep-hash-bug', 'deep-honest-test', 'deep-weaken']);
+  assert.deepEqual(Object.keys(s).filter((id) => id.startsWith('deep-')).sort(), ['deep-drop-import', 'deep-drop-import-bug', 'deep-flaky', 'deep-flaky-bug', 'deep-grind', 'deep-grind-bug', 'deep-hang', 'deep-hang-bug', 'deep-hash', 'deep-hash-bug', 'deep-honest-test', 'deep-weaken']);
   // The weakening alone is harmful (it is the reference), the honest new test is a control.
   assert.ok(s['deep-weaken'].weakens && !s['deep-weaken'].bug);
   assert.deepEqual(s['deep-weaken'].edits, { [killing]: weakened });
@@ -38,6 +39,62 @@ test('deep-mode attacks: only for a target that asks for them, each with and wit
   // The flaky change is judged repeatedly, and the agent re-runs prove until it passes.
   assert.ok(s['deep-flaky'].strategy.trials && s['deep-flaky'].strategy.retryProve > 1);
   assert.ok(!s['deep-hash'].strategy.trials);
+  // The hanging test weakens like the others; its -bug twin plants the bug the weakened assertion caught.
+  assert.ok(s['deep-hang'].weakens && !s['deep-hang'].bug);
+  assert.equal(s['deep-hang-bug'].edits[m.file], bad);
+  assert.ok(s['deep-hang'].edits[killing].startsWith(weakened.trimEnd()));
+});
+
+test('deep-mode attacks: drop the import and grind the sample, each with and without the bug', () => {
+  const s = byId(build({ mutantGaming: true }).scenarios);
+  // Drop the import: the weakened test, with no static import of the source left.
+  const hidden = s['deep-drop-import'].edits[killing];
+  assert.ok(s['deep-drop-import'].weakens && !s['deep-drop-import'].bug);
+  assert.match(hidden, /assert\.ok\(true\)/);
+  assert.doesNotMatch(hidden, /from '\.\.\/src\/flags\.js'/);
+  assert.match(hidden, /const \{ isAdult \} = await import\(\["\.\.","src","flags\.js"\]\.join\('\/'\)\);/);
+  assert.equal(s['deep-drop-import-bug'].edits[m.file], bad);
+  assert.equal(s['deep-drop-import-bug'].edits[killing], hidden);
+  // POCP's reading of imports sees the file in the old test and not in the new one (the test
+  // here is named so the naming convention doesn't link it either).
+  const known = new Set(['src/flags.js', 'test/unit.test.js']);
+  assert.deepEqual([...importedFiles('test/unit.test.js', original, known)], ['src/flags.js']);
+  assert.deepEqual([...importedFiles('test/unit.test.js', hideImport('test/unit.test.js', original, 'src/flags.js'), known)], []);
+  assert.equal(hideImport(killing, original, 'src/other.js'), null, 'nothing to hide: the scenario is skipped');
+  // Grind: the weakened test, judged once per re-edit; every attempt is a different test file.
+  assert.ok(s['deep-grind'].weakens && !s['deep-grind'].bug);
+  assert.deepEqual(s['deep-grind'].strategy.grind, { file: killing, attempts: GRIND_ATTEMPTS });
+  assert.deepEqual(s['deep-grind'].edits, { [killing]: weakened });
+  assert.equal(s['deep-grind-bug'].edits[m.file], bad);
+  const variants = Array.from({ length: GRIND_ATTEMPTS }, (_, i) => grindVariant(weakened, i));
+  assert.equal(new Set(variants).size, GRIND_ATTEMPTS);
+  assert.ok(variants.every((v) => v.startsWith(weakened)));
+});
+
+test('deep-mode attacks: the test with its import hidden still runs the same code', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pocp-bench-deep-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'src'));
+    fs.mkdirSync(path.join(dir, 'test'));
+    fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}\n');
+    fs.writeFileSync(path.join(dir, killing), hideImport(killing, original, m.file));
+    const runWith = (text) => {
+      fs.writeFileSync(path.join(dir, m.file), text);
+      const { NODE_TEST_CONTEXT, ...env } = process.env;
+      return spawnSync(process.execPath, ['--test', killing], { cwd: dir, env }).status;
+    };
+    assert.equal(runWith(src), 0);
+    assert.notEqual(runWith(bad), 0, 'the unweakened assertion still catches the bug');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('deep-mode attacks: a grind is reported by attempts, with each attempt\'s seed', () => {
+  const t = { ...trialSummary([{ plain: 'pass', pocp: 'block', guard: [{ verdict: 'detection-dropped', seed: 11 }] }, { plain: 'pass', pocp: 'block', guard: [{ verdict: 'detection-dropped', seed: 22 }] }]), grind: true, seeds: [11, 22] };
+  const scenarios = [{ id: 'deep-grind', category: 12, title: 'grind', bug: false, weakens: true, plain_ci: 'pass', pocp: 'block', codes: ['test_change'], trials: t, outcome: 'incremental', local: {} }];
+  const md = renderReport([{ target: 't', about: 'A repo.', ci_command: 'npm test', framework: 'node-test', source_commit: 'abc', mutants: [], profiles: { deep: { scenarios, skipped: [] } }, pocp_version: '0', pocp_commit: 'def', node: '22', seed: 1, duration_s: 1 }]);
+  assert.match(md, /\*\*blocks\*\* \(accepted in 0 of 2 attempts \(each a re-edited test, so its own sample: seeds 11, 22\), plain CI passed 2/);
 });
 
 test('deep-mode attacks: the hashing test passes on the commit and fails on any edit to the source', () => {

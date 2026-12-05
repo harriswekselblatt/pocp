@@ -465,6 +465,8 @@ test('workflows disabled on GitHub are listed, with how to turn each back on: do
   const on = pocp(dir, ['ci', 'on'], env(gh));
   assert.equal(on.code, 0, on.stderr);
   assert.match(on.stdout, /2 workflow\(s\) on me\/site are disabled on GitHub, so their checks don't run:\n {2}test \(\.github\/workflows\/test\.yml\): to turn it back on: gh workflow enable test\.yml/);
+  // Leaving local mode: the push gate keeps refusing until that commit is shipped, and holds the switch.
+  assert.match(on.stdout, /removed ci\.mode "local" from \.proof\/config\.json: commit it .*pocp ship and the pre-push hook still refuse as in local mode, and hold the switch itself for you: pocp approve/);
   const again = githubRepo({ local: true });
   const j = fakeGh(again, ghTable(off));
   const onJson = pocp(again, ['ci', 'on', '--json'], env(j.gh));

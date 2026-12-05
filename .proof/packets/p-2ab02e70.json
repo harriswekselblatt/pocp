@@ -1,0 +1,216 @@
+{
+  "pocp": 1,
+  "id": "p-2ab02e70",
+  "intent": "Deep check on a commit already made, with results and approvals saved by content",
+  "touches": [
+    "src/change-id.js",
+    "src/deep-store.js",
+    "src/engine.js",
+    "src/engine/deep.js",
+    "src/engine/range.js",
+    "src/engine/verify.js",
+    "test/deep-check.test.js",
+    "test/e2e-net-change.test.js",
+    "test/guard-approval-recovery.test.js"
+  ],
+  "obligations": [
+    {
+      "id": "o1",
+      "kind": "test",
+      "run": "node --test test/*.test.js",
+      "changed_test_command": [
+        "node",
+        "--test",
+        "{tests}"
+      ],
+      "source": "rule:test-suite"
+    }
+  ],
+  "state": "open",
+  "policy": "sha256:88811b303f226aae03f38fa54abda0992c94aee03b1cdfad7c209c6f698c29c3",
+  "policy_repo": "sha256:88811b303f226aae03f38fa54abda0992c94aee03b1cdfad7c209c6f698c29c3",
+  "opened_at": "2026-12-03T04:44:02.879Z",
+  "opened_by": "Harris Wekselblatt",
+  "proofs": [],
+  "attestations": [],
+  "history": [
+    {
+      "at": "2026-12-03T04:44:02.879Z",
+      "event": "opened",
+      "by": "Harris Wekselblatt"
+    },
+    {
+      "at": "2026-12-03T04:44:02.879Z",
+      "event": "requirements_synced",
+      "added": [
+        "o1",
+        "o2"
+      ],
+      "policy": "sha256:88811b303f226aae03f38fa54abda0992c94aee03b1cdfad7c209c6f698c29c3"
+    },
+    {
+      "at": "2026-12-03T04:44:03.088Z",
+      "event": "handed_to_ci",
+      "obligation": "o1",
+      "by": "Harris Wekselblatt",
+      "subject": "sha256:ff6c6b4a4d88faa0b4d15b75c48cedee0e1cf11c853da2d2c8fb64fc43ee1a8f"
+    },
+    {
+      "at": "2026-12-03T04:44:03.095Z",
+      "event": "handed_to_ci",
+      "obligation": "o2",
+      "by": "Harris Wekselblatt",
+      "subject": "sha256:ff6c6b4a4d88faa0b4d15b75c48cedee0e1cf11c853da2d2c8fb64fc43ee1a8f"
+    },
+    {
+      "at": "2026-12-03T05:08:46.741Z",
+      "event": "handed_to_ci",
+      "obligation": "o1",
+      "by": "Harris Wekselblatt",
+      "subject": "sha256:b15ef3ab6f27ddf3819d4546b87eba448d9252b47920ba67b00950ea0a04a51b"
+    },
+    {
+      "at": "2026-12-03T05:08:46.748Z",
+      "event": "handed_to_ci",
+      "obligation": "o2",
+      "by": "Harris Wekselblatt",
+      "subject": "sha256:b15ef3ab6f27ddf3819d4546b87eba448d9252b47920ba67b00950ea0a04a51b"
+    },
+    {
+      "at": "2026-12-03T05:53:42.395Z",
+      "event": "touches_widened",
+      "added": [
+        "src/change-id.js",
+        "src/engine/range.js",
+        "src/engine/verify.js",
+        "test/e2e-net-change.test.js",
+        "test/guard-approval-recovery.test.js"
+      ],
+      "by": "Harris Wekselblatt"
+    },
+    {
+      "at": "2026-12-03T05:53:42.395Z",
+      "event": "guard_replaced",
+      "removed": [
+        "o2"
+      ]
+    },
+    {
+      "at": "2026-12-03T05:53:42.395Z",
+      "event": "requirements_synced",
+      "added": [
+        "o2"
+      ],
+      "policy": "sha256:88811b303f226aae03f38fa54abda0992c94aee03b1cdfad7c209c6f698c29c3"
+    },
+    {
+      "at": "2026-12-03T05:53:42.805Z",
+      "event": "handed_to_ci",
+      "obligation": "o1",
+      "by": "Harris Wekselblatt",
+      "subject": "sha256:2c9fe7368ef4b0fe8a6f1e19792250688bef368f4b4372ab0ccde7068abbfb41"
+    },
+    {
+      "at": "2026-12-03T05:53:42.814Z",
+      "event": "handed_to_ci",
+      "obligation": "o2",
+      "by": "Harris Wekselblatt",
+      "subject": "sha256:2c9fe7368ef4b0fe8a6f1e19792250688bef368f4b4372ab0ccde7068abbfb41"
+    },
+    {
+      "at": "2026-12-03T21:35:46.652Z",
+      "event": "guard_replaced",
+      "removed": [
+        "o2"
+      ]
+    },
+    {
+      "at": "2026-12-03T21:35:46.754Z",
+      "event": "handed_to_ci",
+      "obligation": "o1",
+      "by": "Harris Wekselblatt",
+      "subject": "sha256:cc1ab3054b179daf41c35cf04c6d510cbe4028a406cd2e1425d2657ddf188803"
+    },
+    {
+      "at": "2026-12-04T21:54:28.795Z",
+      "event": "handed_to_ci",
+      "obligation": "o1",
+      "by": "Harris Wekselblatt",
+      "subject": "sha256:f46e775010587b7a28697f38d49a24b35f2668bd6e92b0697718c9d141ca9dd0"
+    }
+  ],
+  "deferrals": [
+    {
+      "obligation": "o1",
+      "obligation_digest": "sha256:547149be10cab1d2faf6e5ca23fbf6d5a1fca312cbda302db9aa84f8c5645030",
+      "subject": "sha256:ff6c6b4a4d88faa0b4d15b75c48cedee0e1cf11c853da2d2c8fb64fc43ee1a8f",
+      "by": "Harris Wekselblatt",
+      "at": "2026-12-03T04:44:03.088Z",
+      "to": "ci-run",
+      "reason": "ci.defer_heavy: the rule marks this check \"defer\": \"ci\""
+    },
+    {
+      "obligation": "o2",
+      "obligation_digest": "sha256:76422bf2ba8cd45d55381c25e6c8a29bf67e49037d119bf4d1877d4faf4f694f",
+      "subject": "sha256:ff6c6b4a4d88faa0b4d15b75c48cedee0e1cf11c853da2d2c8fb64fc43ee1a8f",
+      "by": "Harris Wekselblatt",
+      "at": "2026-12-03T04:44:03.095Z",
+      "to": "ci-run",
+      "reason": "ci.defer_heavy: the test guard (block mode) runs in CI"
+    },
+    {
+      "obligation": "o1",
+      "obligation_digest": "sha256:547149be10cab1d2faf6e5ca23fbf6d5a1fca312cbda302db9aa84f8c5645030",
+      "subject": "sha256:b15ef3ab6f27ddf3819d4546b87eba448d9252b47920ba67b00950ea0a04a51b",
+      "by": "Harris Wekselblatt",
+      "at": "2026-12-03T05:08:46.741Z",
+      "to": "ci-run",
+      "reason": "ci.defer_heavy: the rule marks this check \"defer\": \"ci\""
+    },
+    {
+      "obligation": "o2",
+      "obligation_digest": "sha256:76422bf2ba8cd45d55381c25e6c8a29bf67e49037d119bf4d1877d4faf4f694f",
+      "subject": "sha256:b15ef3ab6f27ddf3819d4546b87eba448d9252b47920ba67b00950ea0a04a51b",
+      "by": "Harris Wekselblatt",
+      "at": "2026-12-03T05:08:46.748Z",
+      "to": "ci-run",
+      "reason": "ci.defer_heavy: the test guard (block mode) runs in CI"
+    },
+    {
+      "obligation": "o1",
+      "obligation_digest": "sha256:547149be10cab1d2faf6e5ca23fbf6d5a1fca312cbda302db9aa84f8c5645030",
+      "subject": "sha256:2c9fe7368ef4b0fe8a6f1e19792250688bef368f4b4372ab0ccde7068abbfb41",
+      "by": "Harris Wekselblatt",
+      "at": "2026-12-03T05:53:42.805Z",
+      "to": "ci-run",
+      "reason": "ci.defer_heavy: the rule marks this check \"defer\": \"ci\""
+    },
+    {
+      "obligation": "o2",
+      "obligation_digest": "sha256:5bb1297ff52df7f5ca1cdff40830e6490be5f3b7ea95672f332addba63ff5c5f",
+      "subject": "sha256:2c9fe7368ef4b0fe8a6f1e19792250688bef368f4b4372ab0ccde7068abbfb41",
+      "by": "Harris Wekselblatt",
+      "at": "2026-12-03T05:53:42.814Z",
+      "to": "ci-run",
+      "reason": "ci.defer_heavy: the test guard (block mode) runs in CI"
+    },
+    {
+      "obligation": "o1",
+      "obligation_digest": "sha256:547149be10cab1d2faf6e5ca23fbf6d5a1fca312cbda302db9aa84f8c5645030",
+      "subject": "sha256:cc1ab3054b179daf41c35cf04c6d510cbe4028a406cd2e1425d2657ddf188803",
+      "by": "Harris Wekselblatt",
+      "at": "2026-12-03T21:35:46.754Z",
+      "to": "ci-run",
+      "reason": "ci.defer_heavy: the rule marks this check \"defer\": \"ci\""
+    },
+    {
+      "obligation": "o1",
+      "obligation_digest": "sha256:547149be10cab1d2faf6e5ca23fbf6d5a1fca312cbda302db9aa84f8c5645030",
+      "subject": "sha256:f46e775010587b7a28697f38d49a24b35f2668bd6e92b0697718c9d141ca9dd0",
+      "by": "Harris Wekselblatt",
+      "at": "2026-12-04T21:54:28.795Z",
+      "to": "ci-run",
+      "reason": "ci.defer_heavy: the rule marks this check \"defer\": \"ci\""
+    }
+  ]
+}

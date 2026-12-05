@@ -1,0 +1,280 @@
+{
+  "pocp": 1,
+  "uncovered": [
+    {
+      "commit": "42a95026e91f4ea7b68b00c3b900fbe262ea0450",
+      "files": [
+        "bench/tamper/lib/scenarios.js",
+        "src/guard-check.js",
+        "test/bench-tamper-deep.test.js",
+        "test/e2e-guard-retry.test.js",
+        "test/e2e-guard-settle.test.js",
+        "test/e2e-guard-timeouts.test.js"
+      ],
+      "reason": "hooks not installed on new computer: committed through pocp fix, but without the proof trailer",
+      "reviewer": "harriswekselblatt"
+    },
+    {
+      "commit": "f43717bcdc08b7398f642327345abc585f304aea",
+      "files": [
+        "src/engine/run.js",
+        "src/guard-check.js",
+        "test/e2e-check-settings.test.js",
+        "test/e2e-guard-bounded.test.js",
+        "test/e2e-guard-equivalence.test.js",
+        "test/e2e-guard-retry.test.js"
+      ],
+      "reason": "hooks not installed on new computer: committed through pocp fix, but without the proof trailer",
+      "reviewer": "harriswekselblatt"
+    },
+    {
+      "commit": "029ff77e94f3dc8206451959f03456ed4fd56a41",
+      "files": [
+        "src/guard-check.js",
+        "test/e2e-guard-bounded.test.js",
+        "test/e2e-guard-retry.test.js"
+      ],
+      "reason": "hooks not installed on new computer: committed through pocp fix, but without the proof trailer",
+      "reviewer": "harriswekselblatt"
+    },
+    {
+      "commit": "7ac244abe47860a54de6925b323afaa89c601fbc",
+      "files": [
+        "src/guard-check.js",
+        "test/e2e-guard-retry.test.js",
+        "test/e2e-guard-timeouts.test.js"
+      ],
+      "reason": "hooks not installed on new computer: committed through pocp fix, but without the proof trailer",
+      "reviewer": "harriswekselblatt"
+    },
+    {
+      "commit": "fd7d6693feb650b7604ab782d6526e99e9a4d1f5",
+      "files": [
+        "src/cli/shared.js",
+        "src/doctor.js",
+        "src/engine/gate.js",
+        "src/fix.js",
+        "src/hold.js",
+        "src/remedies.js",
+        "test/e2e-doctor.test.js",
+        "test/hold.test.js"
+      ],
+      "reason": "hooks not installed on new computer: committed through pocp fix, but without the proof trailer",
+      "reviewer": "harriswekselblatt"
+    },
+    {
+      "commit": "bc1e536d20940559c5e2941fe99f680a89b8a13e",
+      "files": [
+        "src/guard-check.js",
+        "test/guard-commit-phase.test.js"
+      ],
+      "reason": "hooks not installed on new computer: committed through pocp fix, but without the proof trailer",
+      "reviewer": "harriswekselblatt"
+    },
+    {
+      "commit": "5c789d1a462726c25b9aab83565dc30859af45b6",
+      "files": [
+        "src/engine/gate.js",
+        "src/engine/prove.js",
+        "src/engine/run.js",
+        "src/fix.js",
+        "test/e2e-deep-pending-commit.test.js",
+        "test/e2e-fix-wording.test.js",
+        "test/run-outcome.test.js"
+      ],
+      "reason": "hooks not installed on new computer: committed through pocp fix, but without the proof trailer",
+      "reviewer": "harriswekselblatt"
+    },
+    {
+      "commit": "35c6d6ab156046b013dff92f521a1228ea512a63",
+      "files": [
+        "src/deep-store.js",
+        "src/engine.js",
+        "src/engine/deep.js",
+        "test/deep-check.test.js"
+      ],
+      "reason": "hooks not installed on new computer: committed through pocp fix, but without the proof trailer",
+      "reviewer": "harriswekselblatt"
+    },
+    {
+      "commit": "f432b22b9c94fdd35dde7fa71a50c31ebbe81d45",
+      "files": [
+        "src/cli-args.js",
+        "src/cli.js",
+        "src/commands/deep.js",
+        "src/commands/fix.js",
+        "src/commands/status.js",
+        "src/deep-queue.js",
+        "src/init.js",
+        "src/machine-slots.js",
+        "test/contain.test.js",
+        "test/deep-queue.test.js"
+      ],
+      "reason": "hooks not installed on new computer: committed through pocp fix, but without the proof trailer",
+      "reviewer": "harriswekselblatt"
+    },
+    {
+      "commit": "f382aed0fdad4ee09c2b79a0e32c7237d2d99955",
+      "files": [
+        "src/cli-args.js",
+        "src/cli.js",
+        "src/commands/ship.js",
+        "src/deep-queue.js",
+        "src/init.js",
+        "src/ship.js",
+        "test/e2e-cli.test.js",
+        "test/e2e-ship.test.js"
+      ],
+      "reason": "hooks not installed on new computer: committed through pocp fix, but without the proof trailer",
+      "reviewer": "harriswekselblatt"
+    },
+    {
+      "commit": "38445d4a1b5013631910b27ad55c1fa257fbbf16",
+      "files": [
+        "src/approve-local.js",
+        "src/cli-args.js",
+        "src/cli.js",
+        "src/commands/approve-local.js",
+        "test/e2e-approve-local.test.js"
+      ],
+      "reason": "hooks not installed on new computer: committed through pocp fix, but without the proof trailer",
+      "reviewer": "harriswekselblatt"
+    },
+    {
+      "commit": "6a5c8774d50d3315a16b62c5e7696f96875de5d4",
+      "files": [
+        "src/approve-local.js",
+        "src/cli-args.js",
+        "src/commands/ship.js",
+        "src/deep-queue.js",
+        "src/engine/deep.js",
+        "src/fix.js",
+        "src/hold.js",
+        "src/remedies.js",
+        "src/ship.js",
+        "test/deep-check.test.js",
+        "test/e2e-approve-local.test.js",
+        "test/e2e-local-mode.test.js",
+        "test/e2e-ship.test.js",
+        "test/hold.test.js"
+      ],
+      "reason": "hooks not installed on new computer: committed through pocp fix, but without the proof trailer",
+      "reviewer": "harriswekselblatt"
+    },
+    {
+      "commit": "c13198ffb53d6200f6d4f32196fca14165645e0a",
+      "files": [
+        "src/guard-check.js",
+        "test/e2e-guard-bounded.test.js",
+        "test/e2e-guard-equivalence.test.js"
+      ],
+      "reason": "hooks not installed on new computer: committed through pocp fix, but without the proof trailer",
+      "reviewer": "harriswekselblatt"
+    },
+    {
+      "commit": "c5364c147d71761203661f4a88ab4c44708271f3",
+      "files": [
+        "src/change-id.js",
+        "src/engine/deep.js",
+        "src/engine/range.js",
+        "src/engine/verify.js",
+        "test/deep-check.test.js",
+        "test/e2e-net-change.test.js",
+        "test/guard-approval-recovery.test.js"
+      ],
+      "reason": "hooks not installed on new computer: committed through pocp fix, but without the proof trailer",
+      "reviewer": "harriswekselblatt"
+    },
+    {
+      "commit": "5566ff7abfa923be302fe0146fbf7caa8976be7a",
+      "files": [
+        "bench/tamper/lib/execute.js",
+        "bench/tamper/lib/report.js",
+        "bench/tamper/lib/scenarios.js",
+        "test/bench-tamper-deep.test.js",
+        "test/guard-sample-cheats.test.js",
+        "bench/tamper/targets/pocp-deep.json"
+      ],
+      "reason": "hooks not installed on new computer: committed through pocp fix, but without the proof trailer",
+      "reviewer": "harriswekselblatt"
+    },
+    {
+      "commit": "0a676cfa0ffeb0fe896ec83f84ca907bb108fcc3",
+      "files": [
+        "src/guard-check.js",
+        "test/guard-sample-cheats.test.js"
+      ],
+      "reason": "hooks not installed on new computer: committed through pocp fix, but without the proof trailer",
+      "reviewer": "harriswekselblatt"
+    },
+    {
+      "commit": "5e8c06bf523d13b1a75981b7cb263ad7efba17ac",
+      "files": [
+        "src/approve-local.js",
+        "src/cli.js",
+        "src/commands/ci.js",
+        "src/deep-queue.js",
+        "src/engine.js",
+        "src/engine/deep.js",
+        "src/ship.js",
+        "src/store.js",
+        "test/billing-workflows.test.js",
+        "test/e2e-ship-range.test.js"
+      ],
+      "reason": "hooks not installed on new computer: committed through pocp fix, but without the proof trailer",
+      "reviewer": "harriswekselblatt"
+    },
+    {
+      "commit": "ce18e0763ba4a7d424a5e279f3aa293e844f0ca0",
+      "files": [
+        "src/deep-queue.js",
+        "src/deep-store.js",
+        "src/guard-check.js",
+        "src/ship.js",
+        "test/deep-unfinished-tries.test.js",
+        "test/e2e-guard-bounded.test.js"
+      ],
+      "reason": "hooks not installed on new computer: committed through pocp fix, but without the proof trailer",
+      "reviewer": "harriswekselblatt"
+    },
+    {
+      "commit": "915ae9658876e5b1bee665c424562673fd1aac20",
+      "files": [
+        ".pre-commit-hooks.yaml",
+        "src/cli-args.js",
+        "src/commands/hooks.js",
+        "src/commands/init.js",
+        "src/commands/ship.js",
+        "src/doctor.js",
+        "src/init.js",
+        "test/e2e-local-mode.test.js",
+        "test/hooks-on.test.js",
+        "test/init-setup.test.js",
+        "test/pre-commit-framework.test.js"
+      ],
+      "reason": "hooks not installed on new computer: committed through pocp fix, but without the proof trailer",
+      "reviewer": "harriswekselblatt"
+    },
+    {
+      "commit": "3e3e5ab7e21a2fdab1aa602c3ed111037027b752",
+      "files": [
+        "src/store.js",
+        "test/linked-folders-approval.test.js"
+      ],
+      "reason": "hooks not installed on new computer: committed through pocp fix, but without the proof trailer",
+      "reviewer": "harriswekselblatt"
+    },
+    {
+      "commit": "eed60bd85bdb1e3219b9993172c6c8f74f0b5598",
+      "files": [
+        ".pre-commit-hooks.yaml",
+        "examples/gitlab/.gitlab-ci.yml",
+        "package.json",
+        "plugins/pocp/.claude-plugin/plugin.json",
+        "src/init.js"
+      ],
+      "reason": "hooks not installed on new computer: committed through pocp fix, but without the proof trailer",
+      "reviewer": "harriswekselblatt"
+    }
+  ]
+}

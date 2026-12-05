@@ -185,7 +185,7 @@ test('init and hooks in plain text', () => {
   const dir = sampleRepo();
   assert.match(pocp(dir, ['init']).stdout, /\.proof\/ already set up\nhooks not installed/);
   assert.match(pocp(dir, ['hooks', 'install']).stdout, /hooks installed in /);
-  assert.match(pocp(dir, ['hooks', 'uninstall']).stdout, /removed pocp from 3 hook\(s\)/);
+  assert.match(pocp(dir, ['hooks', 'uninstall']).stdout, /removed pocp from 4 hook\(s\)/);
   assert.match(pocp(dir, ['hooks', 'uninstall']).stdout, /no pocp hooks found/);
   git(dir, 'config', 'core.hooksPath', '/tmp/shared');
   const r = pocp(dir, ['init', '--hooks']);

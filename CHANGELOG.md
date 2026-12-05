@@ -1,5 +1,91 @@
 # Changelog
 
+## 1.6.0 (2026-12-05)
+
+Commits don't wait, and approvals stick (deep mode, `guard.tests: "block"`).
+
+- **A commit that edits tests no longer waits for planted bugs.** `pocp fix` runs "the old tests
+  still pass on the new code" (about two runs of the suite) and the commit goes ahead marked
+  *deep check pending*. A behaviour change is still held at commit time. The planted-bug half runs
+  after the commit, in the background: one worker per repository, one suite at a time, yielding
+  to foreground work between suites. `pocp status`, the next `pocp fix` and `pocp deep` say what
+  it found. `pocp prove` still runs the whole check at once; fast mode, attest and warn modes and
+  `ci.defer_heavy` are unchanged. `POCP_DEEP_WORKER=off` stops the background worker.
+- **New: `pocp ship` and a pre-push hook.** In local mode a push is refused until every commit's
+  test change has a clean deep result or your approval; anything still pending runs there. It
+  lists every saved result and approval it relied on, and never pushes. With CI it only reports:
+  `verify --rerun` is unchanged, always runs the whole check and trusts no saved result. Run
+  `pocp hooks install` once to add the pre-push hook to an existing setup.
+  The gate looks at every commit about to leave, however many. Two more things go to you there:
+  a commit that loosens POCP's own settings (the commits after it are judged by them), and a
+  commit with no parent that brings test files in beside history POCP already knows (an
+  unrelated branch, pushed as it is or merged in). `pocp approve` approves either.
+  Whether the gate refuses (local mode) or only reports (CI decides) comes from the settings
+  already committed where the commits being shipped start, never from the file on disk: an edit
+  that says "CI will check" can't switch the gate off for the commits it travels with. Leaving
+  local mode (`pocp ci on`) is itself a settings change the gate holds for you, and the gate
+  keeps refusing until that commit is shipped. When nothing was shipped yet, it refuses if the
+  settings on disk or at any commit being shipped say local mode.
+- **New in local mode: `pocp approve`.** It shows the held test change and what the check found,
+  asks you to type one word, and saves an approval tied to the content of that test change. Later
+  commits don't ask again; editing those tests again does. It needs a terminal and refuses under
+  a coding agent. A held test change now names `pocp approve` as its one command (before: a
+  `pocp verify … --accept-test-change=…` line). `pocp approve owner/repo#n` is unchanged.
+- **Fewer false alarms: planted bugs stay near the change.** Bugs are planted only in files the
+  changed tests load (before or after the edit) or the change itself touches. Before, the sample
+  was topped up from every file under the rule, so a test change could be held over a file nobody
+  touched. A weakened test that stops importing a file is still checked on that file's bugs.
+  An index file that only passes other files on is followed to those files. When a changed
+  test, as it was before the edit, loaded no guarded file POCP can see (a test that runs a
+  command, for example), the sample comes from every file, as before; adding an import to
+  such a test doesn't narrow it.
+- **A planted bug that hangs every run is replaced, not held.** When neither the old tests nor the
+  new tests finish on a planted bug, even run alone, it says nothing either way: it is set aside
+  and the next one in the sample takes its place (at most 3). A bug the old tests caught is never
+  replaced, and neither is one the new tests finish on, so deleting the only test that hangs on a
+  bug is still held.
+- **A deep check that can't finish is tried again later, then comes to you.** In local mode, a
+  deep check whose runs didn't finish runs again later (the background worker queues it again;
+  `pocp ship` runs it at once). After 3 tries it is held like any finding, and `pocp approve`
+  can approve it. Before, it stayed "didn't finish" with nothing to approve.
+- **The sample follows the test change, not the commit.** In CI and in the deep check, the same
+  test change always gets the same planted bugs (amended, rebased or re-run), and any edit to
+  those tests gets a new sample. The seed is still in the output.
+- Saved results and approvals are files in the repository's git folder (shared by worktrees,
+  never committed). They are only as trustworthy as the machine: see "Local mode" in
+  docs/THREAT-MODEL.md.
+
+Clearer holds in local mode.
+
+- In local mode a held change now names the one command that approves it (`pocp approve` for a test
+  change; for the rules, `pocp verify … --accept-…=$(git rev-parse HEAD)`), after "you approve with:", and in `--json` as `hold.command`. Before,
+  `hold.command` was empty in local mode. A new `hold.who` says who may approve: in local mode, only
+  the person, in their own terminal, never their agent.
+- `examples/agent-instructions.md` has a local-mode section: the agent explains a hold up front,
+  in POCP's words, with the one command, and never runs it or offers to "handle the sign-off".
+- `pocp doctor`: in local mode, no longer asks to move other files out of an adoption pull request
+  that doesn't exist; flags a `.gitignore` that hides `.proof/rules.json` or `.proof/config.json`,
+  with the allow-list that fixes it.
+- README: where checks run and how hard they check are separate choices.
+- `pocp init --local` no longer writes `ci.require_up_to_date` (a GitHub branch setting) or
+  points to `pocp init --github`: local mode gets only advice that applies to it.
+- `pocp init` offers a first rule when `package.json` has a test script: run `npm test` whenever
+  a file in the source folders changes. It only says so (at a terminal it asks, default no);
+  `pocp init --test-rule` adds it, and only when `.proof/rules.json` has no rules yet.
+- **New: `pocp hooks on`** turns the hooks back on in one command: it reinstalls any hook that is
+  missing or not executable (after `pocp hooks uninstall`, say), and removes a `core.hooksPath`
+  in the repository's own git settings that points at a folder with no hooks. A folder with other
+  hooks (husky) still needs `--force`, as with `pocp hooks install`, which works as before.
+- **pre-commit framework:** two new hook ids, `pocp-deep` (queues the deep check after a commit)
+  and `pocp-ship` (the push gate), so pre-commit users get what pocp's own post-commit and pre-push
+  hooks do. Add `pre-push` to `default_install_hook_types` and both ids to
+  `.pre-commit-config.yaml`, then `pre-commit install`. `pocp ship --hook` reads the push from
+  pre-commit's `PRE_COMMIT_*` variables, since pre-commit has already read git's list of refs.
+  `pocp doctor` names a missing `pocp-deep`, and a missing `pocp-ship` in local mode.
+- **A new `snapshot.link` folder needs policy approval.** A linked folder isn't in the commit, so
+  adding one let checks run on code the commit doesn't contain. It now counts as loosening the
+  policy: until approved (`--accept-policy-change`), checks run without the new folder linked.
+
 ## 1.5.3 (2026-12-01)
 
 Security fixes: upgrade, and re-pin the workflows (`npx pocp upgrade`).

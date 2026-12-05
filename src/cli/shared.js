@@ -68,7 +68,8 @@ export function formatGate(r) {
     if (r.pending_approvals?.length) {
       lines.push(r.local_mode ? '  needs your approval before you merge (local mode):' : '  CI requires human approval for this commit:');
       lines.push(...remedyLines(r.pending_approvals, '    '));
-      if (r.hold?.command) lines.push(`    the maintainer approves with: ${r.hold.command}`);
+      if (r.hold?.command) lines.push(`    ${r.local_mode || r.gate?.local_mode ? 'you approve with' : 'the maintainer approves with'}: ${r.hold.command}`);
+      if (r.hold?.who) lines.push(`    ${r.hold.who}`);
     }
     return lines.join('\n');
   }

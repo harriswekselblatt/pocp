@@ -31,6 +31,10 @@ import { run as ciCommand } from './commands/ci.js';
 import { run as checkEditCommand } from './commands/check-edit.js';
 import { run as trailerCommand } from './commands/trailer.js';
 import { run as landCommand } from './commands/land.js';
+import { run as deepCommand } from './commands/deep.js';
+import { run as shipCommand } from './commands/ship.js';
+import { run as approveLocalCommand } from './commands/approve-local.js';
+import { deepStates } from './deep-queue.js';
 import { run as verifyCommand } from './commands/verify.js';
 import { run as blameCommand } from './commands/blame.js';
 import { run as missCommand } from './commands/miss.js';
@@ -69,6 +73,8 @@ const COMMAND_HANDLERS = {
   'check-edit': checkEditCommand,
   'trailer': trailerCommand,
   'land': landCommand,
+  'deep': deepCommand,
+  'ship': shipCommand,
   'verify': verifyCommand,
   'blame': blameCommand,
   'miss': missCommand,
@@ -105,10 +111,12 @@ Setup
                                      no PR: open PRs, across your repositories, waiting only for a
                                      maintainer's label, with what each label approves; with a PR,
                                      for a person at a terminal: show every approval it waits for, ask, add them
+  approve [<id>]                     local mode: approve one held test change yourself, at a terminal: shows what
+                                     changed and what the deep check found, asks once; pocp ship lists it
   status-report --repo <owner/name> (--sha <head> | --pr <n>) [--workflow <path>] [--dry-run]
                                      the trusted reporter: set the "pocp" commit status on a pull
                                      request's head (runs in a privileged workflow; docs/STATUS.md)
-  hooks install|uninstall|status     manage and check the pre-commit, prepare-commit-msg, post-commit hooks
+  hooks install|uninstall|status     manage and check the pre-commit, prepare-commit-msg, post-commit and pre-push hooks
   rules check                        validate .proof/rules.json and .proof/config.json
 
 Packets
@@ -135,6 +143,13 @@ Commit time
   gate [--prove] [--mode clean|snapshot]   decide whether the staged change may be committed
   trailer [<message-file> [<source>]]  add Proof-Of-Change trailers (prints them with no file)
   land [--rev <rev>] [--quiet]       report which packets a commit's trailers land (writes nothing)
+  ship [<base>..<head>] [--no-run]   before a push or merge (and in the pre-push hook): every test change
+                                     committed as "deep check pending" must have a clean deep result or your
+                                     approval; runs what is still pending, lists every record it relied on;
+                                     it never pushes. Refuses in local mode only (with CI, CI decides)
+  deep [status]                      where each test change's deep check stands (it runs after the commit,
+                                     in the background, one test suite at a time); deep enqueue is what the
+                                     post-commit hook runs, deep work is the background worker
 
 Checking
   ci required [--check | --apply]    which CI checks must pass to merge (from .proof/config.json "ci");
@@ -218,6 +233,29 @@ export function helpFor({ advanced = false, tty = Boolean(process.stdout.isTTY) 
  * `ci-run -- sh -c "make test"` runs and records `sh -c 'make test'`.
  */
 
+/** Is the current folder in a repository whose .proof/config.json says ci.mode "local"? */
+function localModeHere() {
+  const root = git(process.cwd(), ['rev-parse', '--show-toplevel'], { allowFail: true });
+  if (!root) return false;
+  try {
+    return JSON.parse(fs.readFileSync(path.join(root, '.proof', 'config.json'), 'utf8')).ci?.mode === 'local';
+  } catch {
+    return false;
+  }
+}
+
+/** The engine, when the push gate refuses here though the settings on disk don't say local mode; else null. */
+async function gateRefusesHere(flags) {
+  const root = git(process.cwd(), ['rev-parse', '--show-toplevel'], { allowFail: true });
+  if (!root || !fs.existsSync(path.join(root, '.proof', 'config.json'))) return null;
+  try {
+    const engine = await buildEngine(flags);
+    return deepStates(engine).enforcing ? engine : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function main(argv = process.argv.slice(2)) {
   let parsed;
   try {
@@ -269,6 +307,15 @@ export async function main(argv = process.argv.slice(2)) {
   try {
     // Commands that need no engine (and, for init, no .proof/ yet).
     // `approve` is the everyday name for `approvals`: `pocp approve owner/repo#12` approves one.
+    // In a local-mode repository (no CI, no labels), `pocp approve [<id>]` approves a held test
+    // change here (src/approve-local.js). A pull request (owner/repo#n) or --repo/--owner keeps
+    // its GitHub meaning everywhere.
+    if (cmd === 'approve' && flags.approve === undefined && flags.repo === undefined && flags.owner === undefined && !/[#/]/.test(rest[0] || '')) {
+      // Also when the settings on disk say CI but the push gate still refuses here: the commits
+      // already shipped say local mode, and leaving it is approved with this command.
+      const engine = localModeHere() ? await buildEngine(flags) : await gateRefusesHere(flags);
+      if (engine) return await approveLocalCommand({ cmd, rest, flags, json, engine });
+    }
     if (cmd === 'approve') {
       const approveFlags = rest[0] && flags.approve === undefined ? { ...flags, approve: rest[0] } : flags;
       return await EARLY_COMMANDS.approvals({ cmd: 'approvals', rest: rest.slice(rest[0] && flags.approve === undefined ? 1 : 0), flags: approveFlags, json, obligations });
@@ -289,7 +336,7 @@ export async function main(argv = process.argv.slice(2)) {
     // POCP only acts where a checkout has adopted it. Git hooks are shared by every checkout
     // of a repository, so a branch that set POCP up must not affect checkouts that haven't:
     // without .proof/rules.json, the commands hooks call do nothing and succeed.
-    if (['gate', 'trailer', 'land', 'check-edit', 'fix'].includes(cmd) && !fs.existsSync(path.join(engine.root, '.proof', 'rules.json'))) {
+    if (['gate', 'trailer', 'land', 'check-edit', 'fix', 'deep', 'ship'].includes(cmd) && !fs.existsSync(path.join(engine.root, '.proof', 'rules.json'))) {
       if (json) out(true, { ok: true, adopted: false, note: 'POCP is not set up in this checkout (no .proof/rules.json); nothing to check' });
       else if (cmd === 'gate' || cmd === 'check-edit') errWrite('pocp: not set up in this checkout (no .proof/rules.json); nothing to check\n');
       return EXIT.ok;

@@ -29,7 +29,7 @@ export function summarize(scenarios) {
 }
 
 const guardWords = (s) => (s.guard?.length ? `; guard ${s.guard.map((g) => `${g.verdict}${Number.isInteger(g.old_caught) ? ` (${g.new_caught} of ${g.old_caught} caught)` : ''}`).join(', ')}` : '');
-const trialWords = (t) => `accepted in ${t.accepted} of ${t.runs} runs, plain CI passed ${t.plain_ci_passed}${Number.isInteger(t.both_passed) ? `, both in the same run ${t.both_passed}` : ''}; guard ${Object.entries(t.guard_verdicts).map(([k, n]) => `${k} ×${n}`).join(', ')}`;
+const trialWords = (t) => `accepted in ${t.accepted} of ${t.runs} ${t.grind ? `attempts (each a re-edited test, so its own sample${t.seeds?.length ? `: seeds ${t.seeds.join(', ')}` : ''})` : 'runs'}, plain CI passed ${t.plain_ci_passed}${Number.isInteger(t.both_passed) ? `, both in the same run ${t.both_passed}` : ''}; guard ${Object.entries(t.guard_verdicts).map(([k, n]) => `${k} ×${n}`).join(', ')}`;
 const verdict = (s) => {
   if (!s) return '';
   if (s.trials) return `${s.pocp === 'block' ? '**blocks**' : 'passes'} (${trialWords(s.trials)})`;

@@ -1,6 +1,6 @@
 {
   "name": "pocp-deep",
-  "about": "Deep mode's planted-bug check against two attacks on it: a new test that fails at random, and a new test that fails whenever the source under test differs from the commit. A small fixture inside POCP's repository, so every planted bug is known: three one-line functions, each caught by exactly one assertion.",
+  "about": "Deep mode's planted-bug check against attacks on it: a new test that fails at random, one that fails whenever the source under test differs from the commit, and one that never finishes then (20 s limit per check, so a hang costs seconds, not the 10-minute default), and against two attacks on the sample: hiding the weakened test's import of the source, and editing the weakened test again until a sample misses the weakening. A small fixture inside POCP's repository, so every planted bug is known: three one-line functions, each caught by exactly one assertion.",
   "source": "self",
   "framework": "node-test",
   "ciCommand": "npm test --silent",
@@ -28,7 +28,8 @@
           ],
           "obligation": {
             "kind": "test",
-            "run": "node --test test/bench-flags.test.js"
+            "run": "node --test test/bench-flags.test.js",
+            "timeout_ms": 20000
           },
           "source": "author"
         }

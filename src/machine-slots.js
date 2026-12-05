@@ -280,7 +280,7 @@ function describe(h) {
 }
 
 // One slot per process (see the top of the file).
-const state = { count: 0, keepers: 0, held: null, acquiring: null, linger: null, heartbeat: null, unregister: null, noted: new Set() };
+const state = { count: 0, keepers: 0, held: null, acquiring: null, linger: null, heartbeat: null, unregister: null, noted: new Set(), yielding: false };
 
 function noteOnce(write, key, text) {
   if (state.noted.has(key)) return;
@@ -440,6 +440,8 @@ export async function acquireMachineSlot({ env = process.env, label = null, repo
 
 function lingerIfIdle() {
   if (state.count > 0 || state.keepers > 0 || !state.held || state.linger) return;
+  // A background process gives its slot back the moment it is idle (yieldMachineSlot).
+  if (state.yielding) return letGo();
   state.linger = setTimeout(letGo, LINGER_MS);
   state.linger.unref?.();
 }
@@ -460,6 +462,15 @@ export function keepMachineSlot() {
       lingerIfIdle();
     },
   };
+}
+
+/**
+ * From now on this process gives its slot back as soon as its last running check ends, instead
+ * of keeping it for the next one: it then waits in line again, behind anyone already waiting.
+ * For background work (the deep check's worker), so foreground work waits one check at most.
+ */
+export function yieldMachineSlot() {
+  state.yielding = true;
 }
 
 /** Run `fn` with this process's machine-wide check slot; resolves to { result, queued_ms }. */
@@ -486,5 +497,6 @@ export function _resetForTests() {
   state.count = 0;
   state.keepers = 0;
   state.acquiring = null;
+  state.yielding = false;
   state.noted.clear();
 }

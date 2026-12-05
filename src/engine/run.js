@@ -88,7 +88,8 @@ export function createRun({ root, store, VERSION, config, runner }) {
     // Under load a run times out; caching that would make it stick until the code changes.
     // Nor one where the checks didn't run the copy's code: that depends on how the project is
     // installed, which the cache key doesn't see, so fixing the install must clear it.
-    if (!f || res?.unfinished || res?.own_code?.result === 'not-own') return;
+    // Nor a commit-phase result (deep-pending): the full check has not run.
+    if (!f || res?.unfinished || res?.pending || res?.own_code?.result === 'not-own') return;
     try {
       store.writeRun(`guard-cache/${key}.json`, JSON.stringify(res));
     } catch { /* the cache is best effort */ }
@@ -99,7 +100,7 @@ export function createRun({ root, store, VERSION, config, runner }) {
    * In verify, pass `memo` and `subject`: the guard's runs then count toward verify's limit on
    * checks at once, and its new-code baseline is shared with verify's re-runs (memo.share).
    */
-  async function guardCheckFor(ob, { packet, required, guardInfo, base, rev, cfg, known, onPass, seed, memo, subject, ciResults = [] }) {
+  async function guardCheckFor(ob, { packet, required, guardInfo, base, rev, cfg, known, onPass, seed, memo, subject, ciResults = [], phase }) {
     const { checks, sourceGlobs, from } = guardInputs(packet, required);
     const files = new Set(ob.files);
     const changes = (guardInfo.changes || []).filter((c) => files.has(c.path) || (c.oldPath && files.has(c.oldPath)));
@@ -116,6 +117,9 @@ export function createRun({ root, store, VERSION, config, runner }) {
       checks,
       sourceGlobs,
       mutants: ob.mutants,
+      // A check with no timeout_ms of its own runs with the config's: the guard's bounded
+      // planted-bug limits never go above it.
+      defaultTimeoutMs: cfg.run.timeout_ms,
       seed: seed ?? ob.seed,
       links: cfg.snapshot.link,
       exclude: cfg.eval?.exclude || DEFAULT_EVAL_EXCLUDE,
@@ -123,6 +127,8 @@ export function createRun({ root, store, VERSION, config, runner }) {
       logPrefix: `guard-${packet.id}-${ob.id}`,
       known,
       onPass,
+      // 'commit': only the old tests on the new code, no planted bug (guard-check.js).
+      ...(phase ? { phase } : {}),
     });
     // Checks the packet chose itself (no rule requires one) could skip the changed tests.
     res.checks_from = from;

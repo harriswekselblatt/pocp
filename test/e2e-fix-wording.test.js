@@ -21,7 +21,10 @@ function repo() {
 test('block mode: a failed test-change check handed to CI is reported as handed over, not proved and not "fix the code"', () => {
   const dir = repo();
   write(dir, 'test/math.test.js', "import { add } from '../src/math.js';\nif (add(2, 3) !== 5) process.exit(1);\n");
-  write(dir, 'src/math.js', 'export const add = (a, b) => (a < 0 ? 0 : a + b);\n');
+  // The old test pins add(-1, 1) === 0, and the new code breaks that: found at commit time.
+  // (A test edit the old tests can't fault commits as "deep check pending" instead:
+  // test/e2e-deep-pending-commit.test.js.)
+  write(dir, 'src/math.js', 'export const add = (a, b) => (a < 0 ? 7 : a + b);\n');
   git(dir, 'add', '-A');
   const f = pocp(dir, ['fix', '--intent', 'drop a case']);
   assert.equal(f.code, 0, f.stdout + f.stderr);

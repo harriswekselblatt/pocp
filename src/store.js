@@ -476,6 +476,11 @@ export function validateConfig(config) {
 
 const GUARD_STRENGTH = { off: 0, warn: 1, attest: 2, block: 3 };
 
+/** The loosening line for a repository that moved to local mode. */
+export const SWITCHED_TO_LOCAL = 'ci.mode switched to "local" (no CI)';
+/** The loosening line for a local-mode repository that says CI checks it from now on (the push gate's, engine/deep.js). */
+export const SWITCHED_FROM_LOCAL = 'ci.mode switched from "local" to CI (pocp ship and the pre-push hook stop refusing after this commit)';
+
 /** Ways the head config is looser than the base config (what fails, what's guarded). */
 export function configWeakening(base, head) {
   if (!base) return [];
@@ -489,7 +494,7 @@ export function configWeakening(base, head) {
   if (Number.isInteger(base.guard?.mutants) && !(head.guard?.mutants >= base.guard.mutants)) out.push(`guard.mutants lowered from ${base.guard.mutants}`);
   if (Number.isInteger(base.guard?.seed) && head.guard?.seed !== base.guard.seed) out.push(`guard.seed changed from ${base.guard.seed}`);
   // Local mode turns off what doctor checks of CI and makes you the approver: a change can't choose it for itself.
-  if ((base.ci?.mode ?? 'github') !== 'local' && head.ci?.mode === 'local') out.push('ci.mode switched to "local" (no CI)');
+  if ((base.ci?.mode ?? 'github') !== 'local' && head.ci?.mode === 'local') out.push(SWITCHED_TO_LOCAL);
   // Checks marked defer stop running at commit and run only in CI: a change can't choose that for itself.
   if (base.ci?.defer_heavy !== true && head.ci?.defer_heavy === true) out.push('ci.defer_heavy turned on (checks marked "defer": "ci" run in CI, not at commit)');
   for (const gl of base.ci?.files || []) if (!(head.ci?.files || []).includes(gl)) out.push(`ci.files no longer protects "${gl}"`);
@@ -517,6 +522,9 @@ export function configWeakening(base, head) {
     if (head.run?.env !== 'minimal') out.push('run.env changed from "minimal" to "inherit"');
     else for (const name of head.run?.env_allow || []) if (!(base.run.env_allow || []).includes(name)) out.push(`run.env_allow gained "${name}"`);
   }
+  // A linked folder isn't in the commit, so a new one lets checks run on code nobody sees.
+  const linked = new Set(linkList(base));
+  for (const dir of linkList(head)) if (!linked.has(dir)) out.push(`snapshot.link gained ${JSON.stringify(dir)} (until approved, checks run without that folder linked)`);
   return out;
 }
 
@@ -527,6 +535,9 @@ export function configWeakening(base, head) {
 export function deferAllowed(cfg) {
   return cfg?.ci?.defer_heavy === true && (cfg.ci.mode ?? 'github') === 'github';
 }
+
+/** The folders a config links into every check's copy. */
+const linkList = (c) => (Array.isArray(c?.snapshot?.link) ? c.snapshot.link : []);
 
 /** The stricter of two configs for verification settings (union of what fails or is required). */
 export function strictConfig(base, head) {
@@ -560,5 +571,7 @@ export function strictConfig(base, head) {
     out.run.env = 'minimal';
     out.run.env_allow = (out.run.env_allow || []).filter((n) => (base.run.env_allow || []).includes(n));
   }
+  // A folder is linked into the copies only once both sides link it.
+  out.snapshot.link = linkList(head).filter((dir) => linkList(base).includes(dir));
   return out;
 }

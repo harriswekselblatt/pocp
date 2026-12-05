@@ -8,6 +8,7 @@ import { allSettled } from '../guard-check.js';
 import { createRunMemo, protectedApprovalFiles, protectedChangeText } from './shared.js';
 import { detectTestChanges, guardBudget, guardRequirement, isLegacyGuardObligation } from '../guard.js';
 import { digestMatches } from '../hash.js';
+import { contentGuardSeed } from '../change-id.js';
 import { evaluateTriggers, normalizeRequirement, policyDigest, requirementsFor } from '../rules.js';
 import { formatProblem } from '../store.js';
 import { HOLD_VERDICTS } from '../hold.js';
@@ -99,6 +100,11 @@ export function createVerify({ opts, root, emit, hostName, hostRequirements, hos
 
     // Test guard: modified tests or test setup in this commit. Mode comes from the policy in force.
     const commitGuard = detectTestChanges(root, { to: commit, config: cfgAt, commands: requirementCommands(rulesAt) });
+    // 'content': the sample is picked from the test change itself (change-id.js), not from a
+    // number the caller chose.
+    const sampleSeed = guardSeed === 'content' && commitGuard.files.length
+      ? contentGuardSeed(root, guardBudget(cfgAt).seed, { before: g.parentOf(root, commit), after: commit, files: commitGuard.files })
+      : guardSeed === 'content' ? undefined : guardSeed;
     out.test_guard = commitGuard.files.length ? commitGuard : null;
     const guardJobs = []; // one per packet that carries the guard obligation
     out.policy = { from: baseRev, weakened, accepted, problems: policyProblems, fail_on: [...failOn] };
@@ -297,7 +303,7 @@ export function createVerify({ opts, root, emit, hostName, hostRequirements, hos
         return useHost ? req.merged : req.repoOnly;
       }
       : null;
-    const guardRunning = guardOnNet ? null : startTestGuard({ commit, out, commitGuard, guardJobs, guardRerun, cfgAt, signed: sigOf, memo, ciResults: ciResults || [], seed: guardSeed, rulesRequired });
+    const guardRunning = guardOnNet ? null : startTestGuard({ commit, out, commitGuard, guardJobs, guardRerun, cfgAt, signed: sigOf, memo, ciResults: ciResults || [], seed: sampleSeed, rulesRequired });
     // verifyRange's re-run of a one-commit range's tip, started once this commit's guard has
     // claimed its runs (so the guard's baseline is the one run and the re-run reuses it).
     if (alongside) alongside({ packets: packetsAt, signed: sigOf, handed: handedToCi });
@@ -322,7 +328,7 @@ export function createVerify({ opts, root, emit, hostName, hostRequirements, hos
       commitGuard.mechanical = [];
       out.notes.push(`test change (${commitGuard.files.join(', ')}) is judged once, on the pull request's net change`);
     } else {
-      await checkTestGuard({ out, commitGuard, guardJobs, acceptTestChange, acceptInconclusive, cfgAt, commitFinding, blocks, seed: guardSeed, ran: guardRan });
+      await checkTestGuard({ out, commitGuard, guardJobs, acceptTestChange, acceptInconclusive, cfgAt, commitFinding, blocks, seed: sampleSeed, ran: guardRan });
     }
     out.reruns.push(...requiredCiReruns);
     if (checkRequiredCiHere) checkRequiredCi(cfgAt, ciResults, subject, commitFinding, out.reruns, out.notes);

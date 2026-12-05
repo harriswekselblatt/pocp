@@ -47,11 +47,15 @@ which is fine: a file that a rule's check runs (`tests/run.sh` below) is guarded
 anyway. For test folders it misses in a real project, add them to `guard.extra_test_globs` in
 `config.json`.
 
-The first time `init` runs at a terminal it asks one question, whether you'd like a README badge
+The first time `init` runs at a terminal it also asks whether you'd like a README badge
 (`uses POCP`). The default is no. A yes prints the markdown for you to paste; no file
 is changed, and it isn't asked again. `pocp init --badge` prints it without asking.
 
 ## 3. Say what must be proven
+
+In a project whose `package.json` has a test script, `init` offers a first rule: run `npm test`
+whenever a file in the source folders changes. It only says so; `pocp init --test-rule` adds it
+(or answer yes when `init` asks at a terminal). For this shell project, write the rule yourself.
 
 In `.proof/rules.json`, replace `"requirements": []` with this rule, and keep the rest of the
 file as `init` wrote it:
@@ -105,7 +109,7 @@ a maintainer's label on GitHub.
 | Re-run on another machine | every pull request | none; `verify --require-coverage --rerun` on yours before merging |
 | Unverified merges blocked | with branch protection | never |
 | `git commit --no-verify` | caught by verify | caught only if you verify before merging |
-| Test and policy approvals | a maintainer's label | you, through `--accept-*` |
+| Test and policy approvals | a maintainer's label | you: `pocp approve` for a test change, `--accept-*` for the rules |
 | You trust | the runner and GitHub | your own machine |
 | Costs | Actions minutes: about one extra test run per pull request | nothing |
 
@@ -120,6 +124,10 @@ loosening, so verify asks for `--accept-policy-change` on that commit. `ci off` 
 other workflows that fail because GitHub won't start their jobs for billing, and asks before
 disabling them (`gh workflow enable <file>` turns each back on). The test guard's fast
 or deep mode is a separate setting and works the same under the hooks.
+
+In local mode the hooks are the only gate. If they were removed or switched off (a deleted hook,
+`pocp hooks uninstall`, a `core.hooksPath` that points at no hooks), `pocp hooks on` turns them
+all back on in one step, and `pocp hooks status` says what each one is doing.
 
 Before merging a branch, run what CI would have run. `<base>..HEAD` is the branch's commits:
 `main..HEAD` for a local branch, `origin/main..HEAD` for one you pushed.
@@ -145,6 +153,31 @@ an agent included, can pass `--accept-*` itself, just as it can run `git commit 
 is the same trade as the rest of local mode: you trust your own machine. Where you need a test
 change or a policy loosening to wait for a person, use CI, where only a maintainer's label
 approves it.
+
+**Deep mode: commits don't wait.** With planted bugs on (`pocp init --deep`), a commit that
+edits tests runs only "the old tests still pass on the new code" and goes ahead marked *deep
+check pending*. The planted-bug half runs after the commit, in the background, one test suite at
+a time across the whole machine. `pocp status` and the next `pocp fix` say what it found. Before
+a push or a merge:
+
+```bash
+pocp ship
+```
+
+It runs whatever is still pending, then says `ready to push or merge` or what is held, and lists
+every saved result and approval it relied on. It never pushes. `git push` runs the same check
+(the pre-push hook) and is refused while something is held. For a held test change, read it,
+then either fix the tests in a new commit or approve it yourself, in your own terminal:
+
+```bash
+pocp approve
+```
+
+It shows what changed and what the check found, and asks you to type `approve`. The approval is
+tied to that exact test change: later commits don't ask again, and editing those tests again
+does. It refuses without a terminal and when a coding agent runs it. Saved results and approvals
+are files in the repository's git folder, shared by its worktrees and never committed; like the
+flags above, they are only as trustworthy as your machine ([THREAT-MODEL.md](THREAT-MODEL.md)).
 
 `pocp doctor` reports local mode, POCP workflows still running in it, and Actions jobs that
 GitHub doesn't start for billing reasons.
@@ -208,7 +241,7 @@ Verify every pull request. verify re-runs each required check itself, on the exa
 by the base branch's rules; your existing test step stays as it is:
 
 ```bash
-npm install --prefix "$HOME/.pocp" --no-save --ignore-scripts proof-of-change@1.5.3
+npm install --prefix "$HOME/.pocp" --no-save --ignore-scripts proof-of-change@1.6.0
 node "$HOME/.pocp/node_modules/proof-of-change/bin/pocp.js" verify origin/main..HEAD --require-coverage --rerun
 ```
 

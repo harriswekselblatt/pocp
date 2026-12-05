@@ -31,7 +31,9 @@ const labelStep = (label, pr = pullRequestRef()) => `adds the \`${label}\` label
 // matching flag on verify before a merge, given by you, so a person step says so (`who`).
 const ACCEPT_FLAG = { [APPROVE_TESTS_LABEL]: 'accept-test-change', [APPROVE_POLICY_LABEL]: 'accept-policy-change', [APPROVE_INCONCLUSIVE_LABEL]: 'accept-inconclusive' };
 export const LOCAL_WHO = 'you, before merging (local mode)';
-const localStep = (label) => `in local mode you approve it before merging, after reading it: pocp verify --require-coverage --rerun <base>..HEAD --${ACCEPT_FLAG[label]} <head sha>`;
+const localStep = (label) => (label === APPROVE_TESTS_LABEL
+  ? 'in local mode you approve it yourself, after reading it, in your own terminal: pocp approve'
+  : `in local mode you approve it before merging, after reading it: pocp verify --require-coverage --rerun <base>..HEAD --${ACCEPT_FLAG[label]} <head sha>`);
 
 /** The step that approves `label`: a maintainer adds it (CI), or, in local mode, you pass verify's flag. `how` reads "a maintainer <how>adds…". */
 export function approvalStep(label, { local = false, how = '' } = {}) {
@@ -188,11 +190,11 @@ export function pendingApprovals(r) {
 
 /**
  * The hold explanation (hold.js) for what a passing gate leaves for a person, or null: the same
- * sentences as pendingApprovals' `why`, and the one command (none in local mode).
+ * sentences as pendingApprovals' `why`, and the one command (in local mode, the verify run you give).
  */
 export function pendingHold(r) {
   const needs = (r.warnings || []).flatMap((w) => (w.code === 'awaiting_test_approval' ? [{ label: APPROVE_TESTS_LABEL, verdict: w.verdict }] : w.code === 'awaiting_policy_approval' ? [{ label: APPROVE_POLICY_LABEL }] : []));
-  return holdExplanation(needs, { local: Boolean(r.local_mode) });
+  return holdExplanation(needs, { local: Boolean(r.local_mode), ...(r.local_base ? { localBase: r.local_base } : {}) });
 }
 
 /**

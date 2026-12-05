@@ -1,0 +1,528 @@
+{
+  "pocp": 1,
+  "id": "p-60eb71f2",
+  "intent": "Deep check queue: the post-commit hook queues, one background worker per repository checks",
+  "touches": [
+    ".pre-commit-hooks.yaml",
+    "examples/gitlab/.gitlab-ci.yml",
+    "package.json",
+    "plugins/pocp/.claude-plugin/plugin.json",
+    "src/approve-local.js",
+    "src/cli-args.js",
+    "src/cli.js",
+    "src/commands/approve-local.js",
+    "src/commands/ci.js",
+    "src/commands/deep.js",
+    "src/commands/fix.js",
+    "src/commands/hooks.js",
+    "src/commands/init.js",
+    "src/commands/ship.js",
+    "src/commands/status.js",
+    "src/deep-queue.js",
+    "src/doctor.js",
+    "src/hold.js",
+    "src/init.js",
+    "src/machine-slots.js",
+    "src/remedies.js",
+    "src/ship.js",
+    "src/store.js",
+    "test/billing-workflows.test.js",
+    "test/contain.test.js",
+    "test/deep-queue.test.js",
+    "test/e2e-approve-local.test.js",
+    "test/e2e-cli.test.js",
+    "test/e2e-local-mode.test.js",
+    "test/e2e-ship-range.test.js",
+    "test/e2e-ship.test.js",
+    "test/hold.test.js",
+    "test/hooks-on.test.js",
+    "test/init-setup.test.js",
+    "test/linked-folders-approval.test.js",
+    "test/pre-commit-framework.test.js"
+  ],
+  "obligations": [
+    {
+      "id": "o1",
+      "kind": "test",
+      "run": "node --test test/*.test.js",
+      "changed_test_command": [
+        "node",
+        "--test",
+        "{tests}"
+      ],
+      "source": "rule:test-suite"
+    },
+    {
+      "id": "o2",
+      "kind": "guard",
+      "files": [
+        "examples/gitlab/.gitlab-ci.yml"
+      ],
+      "mutants": 0,
+      "seed": 1,
+      "text": "Existing tests or test setup changed (examples/gitlab/.gitlab-ci.yml): the old tests still pass on the new code, and a person reviews the change (fast mode: without planted bugs POCP can't show the tests still catch what they caught)",
+      "source": "guard:tests"
+    }
+  ],
+  "state": "open",
+  "policy": "sha256:88811b303f226aae03f38fa54abda0992c94aee03b1cdfad7c209c6f698c29c3",
+  "policy_repo": "sha256:88811b303f226aae03f38fa54abda0992c94aee03b1cdfad7c209c6f698c29c3",
+  "opened_at": "2026-12-03T04:50:50.142Z",
+  "opened_by": "Harris Wekselblatt",
+  "proofs": [],
+  "attestations": [],
+  "history": [
+    {
+      "at": "2026-12-03T04:50:50.142Z",
+      "event": "opened",
+      "by": "Harris Wekselblatt"
+    },
+    {
+      "at": "2026-12-03T04:50:50.142Z",
+      "event": "requirements_synced",
+      "added": [
+        "o1",
+        "o2"
+      ],
+      "policy": "sha256:88811b303f226aae03f38fa54abda0992c94aee03b1cdfad7c209c6f698c29c3"
+    },
+    {
+      "at": "2026-12-03T04:50:50.510Z",
+      "event": "handed_to_ci",
+      "obligation": "o1",
+      "by": "Harris Wekselblatt",
+      "subject": "sha256:c36843e26463bdb7e5df70ee8745c31c34230b9510d508ebeb4a28139a0f151d"
+    },
+    {
+      "at": "2026-12-03T04:50:50.523Z",
+      "event": "handed_to_ci",
+      "obligation": "o2",
+      "by": "Harris Wekselblatt",
+      "subject": "sha256:c36843e26463bdb7e5df70ee8745c31c34230b9510d508ebeb4a28139a0f151d"
+    },
+    {
+      "at": "2026-12-03T04:55:43.376Z",
+      "event": "touches_widened",
+      "added": [
+        "src/commands/ship.js",
+        "src/ship.js",
+        "test/e2e-cli.test.js",
+        "test/e2e-ship.test.js"
+      ],
+      "by": "Harris Wekselblatt"
+    },
+    {
+      "at": "2026-12-03T04:55:43.376Z",
+      "event": "guard_replaced",
+      "removed": [
+        "o2"
+      ]
+    },
+    {
+      "at": "2026-12-03T04:55:43.376Z",
+      "event": "requirements_synced",
+      "added": [
+        "o2"
+      ],
+      "policy": "sha256:88811b303f226aae03f38fa54abda0992c94aee03b1cdfad7c209c6f698c29c3"
+    },
+    {
+      "at": "2026-12-03T04:55:43.569Z",
+      "event": "handed_to_ci",
+      "obligation": "o1",
+      "by": "Harris Wekselblatt",
+      "subject": "sha256:57ee754b3c729d50a16a4c7611915fc37455e6152dbaeb7efbab9f6f5769b045"
+    },
+    {
+      "at": "2026-12-03T04:55:43.576Z",
+      "event": "handed_to_ci",
+      "obligation": "o2",
+      "by": "Harris Wekselblatt",
+      "subject": "sha256:57ee754b3c729d50a16a4c7611915fc37455e6152dbaeb7efbab9f6f5769b045"
+    },
+    {
+      "at": "2026-12-03T04:58:13.822Z",
+      "event": "touches_widened",
+      "added": [
+        "src/approve-local.js",
+        "src/commands/approve-local.js",
+        "test/e2e-approve-local.test.js"
+      ],
+      "by": "Harris Wekselblatt"
+    },
+    {
+      "at": "2026-12-03T04:58:13.822Z",
+      "event": "guard_replaced",
+      "removed": [
+        "o2"
+      ]
+    },
+    {
+      "at": "2026-12-03T04:58:13.822Z",
+      "event": "requirements_synced",
+      "added": [
+        "o2"
+      ],
+      "policy": "sha256:88811b303f226aae03f38fa54abda0992c94aee03b1cdfad7c209c6f698c29c3"
+    },
+    {
+      "at": "2026-12-03T04:58:14.009Z",
+      "event": "handed_to_ci",
+      "obligation": "o1",
+      "by": "Harris Wekselblatt",
+      "subject": "sha256:78e40120ebcb5038c9b422af98a54bd513771290805b0fc2f18037b8462511b8"
+    },
+    {
+      "at": "2026-12-03T04:58:14.015Z",
+      "event": "handed_to_ci",
+      "obligation": "o2",
+      "by": "Harris Wekselblatt",
+      "subject": "sha256:78e40120ebcb5038c9b422af98a54bd513771290805b0fc2f18037b8462511b8"
+    },
+    {
+      "at": "2026-12-03T05:08:46.421Z",
+      "event": "touches_widened",
+      "added": [
+        "src/hold.js",
+        "src/remedies.js",
+        "test/e2e-local-mode.test.js",
+        "test/hold.test.js"
+      ],
+      "by": "Harris Wekselblatt"
+    },
+    {
+      "at": "2026-12-03T05:08:46.421Z",
+      "event": "guard_replaced",
+      "removed": [
+        "o2"
+      ]
+    },
+    {
+      "at": "2026-12-03T05:08:46.421Z",
+      "event": "requirements_synced",
+      "added": [
+        "o2"
+      ],
+      "policy": "sha256:88811b303f226aae03f38fa54abda0992c94aee03b1cdfad7c209c6f698c29c3"
+    },
+    {
+      "at": "2026-12-03T05:08:46.796Z",
+      "event": "handed_to_ci",
+      "obligation": "o1",
+      "by": "Harris Wekselblatt",
+      "subject": "sha256:b15ef3ab6f27ddf3819d4546b87eba448d9252b47920ba67b00950ea0a04a51b"
+    },
+    {
+      "at": "2026-12-03T05:08:46.803Z",
+      "event": "handed_to_ci",
+      "obligation": "o2",
+      "by": "Harris Wekselblatt",
+      "subject": "sha256:b15ef3ab6f27ddf3819d4546b87eba448d9252b47920ba67b00950ea0a04a51b"
+    },
+    {
+      "at": "2026-12-03T21:35:46.402Z",
+      "event": "touches_widened",
+      "added": [
+        "src/commands/ci.js",
+        "src/store.js",
+        "test/billing-workflows.test.js",
+        "test/e2e-ship-range.test.js"
+      ],
+      "by": "Harris Wekselblatt"
+    },
+    {
+      "at": "2026-12-03T21:35:46.402Z",
+      "event": "guard_replaced",
+      "removed": [
+        "o2"
+      ]
+    },
+    {
+      "at": "2026-12-03T21:35:46.402Z",
+      "event": "requirements_synced",
+      "added": [
+        "o2"
+      ],
+      "policy": "sha256:88811b303f226aae03f38fa54abda0992c94aee03b1cdfad7c209c6f698c29c3"
+    },
+    {
+      "at": "2026-12-03T21:35:46.817Z",
+      "event": "handed_to_ci",
+      "obligation": "o1",
+      "by": "Harris Wekselblatt",
+      "subject": "sha256:cc1ab3054b179daf41c35cf04c6d510cbe4028a406cd2e1425d2657ddf188803"
+    },
+    {
+      "at": "2026-12-03T21:35:46.828Z",
+      "event": "handed_to_ci",
+      "obligation": "o2",
+      "by": "Harris Wekselblatt",
+      "subject": "sha256:cc1ab3054b179daf41c35cf04c6d510cbe4028a406cd2e1425d2657ddf188803"
+    },
+    {
+      "at": "2026-12-04T21:54:03.812Z",
+      "event": "touches_widened",
+      "added": [
+        ".pre-commit-hooks.yaml",
+        "src/commands/hooks.js",
+        "src/commands/init.js",
+        "src/doctor.js",
+        "test/hooks-on.test.js",
+        "test/init-setup.test.js",
+        "test/pre-commit-framework.test.js"
+      ],
+      "by": "Harris Wekselblatt"
+    },
+    {
+      "at": "2026-12-04T21:54:03.812Z",
+      "event": "guard_replaced",
+      "removed": [
+        "o2"
+      ]
+    },
+    {
+      "at": "2026-12-04T21:54:03.812Z",
+      "event": "requirements_synced",
+      "added": [
+        "o2"
+      ],
+      "policy": "sha256:88811b303f226aae03f38fa54abda0992c94aee03b1cdfad7c209c6f698c29c3"
+    },
+    {
+      "at": "2026-12-04T21:54:04.110Z",
+      "event": "handed_to_ci",
+      "obligation": "o1",
+      "by": "Harris Wekselblatt",
+      "subject": "sha256:30d4865124c021a3bdcf8a1f645138cb6460863faffc61f913b1604ba3a87de2"
+    },
+    {
+      "at": "2026-12-04T21:54:04.119Z",
+      "event": "handed_to_ci",
+      "obligation": "o2",
+      "by": "Harris Wekselblatt",
+      "subject": "sha256:30d4865124c021a3bdcf8a1f645138cb6460863faffc61f913b1604ba3a87de2"
+    },
+    {
+      "at": "2026-12-05T13:19:52.322Z",
+      "event": "touches_widened",
+      "added": [
+        "test/linked-folders-approval.test.js"
+      ],
+      "by": "Harris Wekselblatt"
+    },
+    {
+      "at": "2026-12-05T13:19:52.322Z",
+      "event": "guard_replaced",
+      "removed": [
+        "o2"
+      ]
+    },
+    {
+      "at": "2026-12-05T13:19:52.322Z",
+      "event": "requirements_synced",
+      "added": [
+        "o2"
+      ],
+      "policy": "sha256:88811b303f226aae03f38fa54abda0992c94aee03b1cdfad7c209c6f698c29c3"
+    },
+    {
+      "at": "2026-12-05T13:19:53.489Z",
+      "event": "handed_to_ci",
+      "obligation": "o1",
+      "by": "Harris Wekselblatt",
+      "subject": "sha256:fcf45d2a90d74331cdfeacf28216b176d604845f80780d58322b99045cceb67c"
+    },
+    {
+      "at": "2026-12-05T13:19:53.513Z",
+      "event": "handed_to_ci",
+      "obligation": "o2",
+      "by": "Harris Wekselblatt",
+      "subject": "sha256:fcf45d2a90d74331cdfeacf28216b176d604845f80780d58322b99045cceb67c"
+    },
+    {
+      "at": "2026-12-05T14:42:32.837Z",
+      "event": "touches_widened",
+      "added": [
+        "examples/gitlab/.gitlab-ci.yml",
+        "package.json",
+        "plugins/pocp/.claude-plugin/plugin.json"
+      ],
+      "by": "Harris Wekselblatt"
+    },
+    {
+      "at": "2026-12-05T14:42:32.837Z",
+      "event": "guard_replaced",
+      "removed": [
+        "o2"
+      ]
+    },
+    {
+      "at": "2026-12-05T14:42:32.837Z",
+      "event": "requirements_synced",
+      "added": [
+        "o2"
+      ],
+      "policy": "sha256:88811b303f226aae03f38fa54abda0992c94aee03b1cdfad7c209c6f698c29c3"
+    },
+    {
+      "at": "2026-12-05T14:42:33.129Z",
+      "event": "handed_to_ci",
+      "obligation": "o1",
+      "by": "Harris Wekselblatt",
+      "subject": "sha256:4906dbad81d2fee89682de0907f7046ef029d27d95d3ebee5036587a7f26e9f9"
+    },
+    {
+      "at": "2026-12-05T14:42:33.138Z",
+      "event": "handed_to_ci",
+      "obligation": "o2",
+      "by": "Harris Wekselblatt",
+      "subject": "sha256:4906dbad81d2fee89682de0907f7046ef029d27d95d3ebee5036587a7f26e9f9"
+    }
+  ],
+  "deferrals": [
+    {
+      "obligation": "o1",
+      "obligation_digest": "sha256:547149be10cab1d2faf6e5ca23fbf6d5a1fca312cbda302db9aa84f8c5645030",
+      "subject": "sha256:c36843e26463bdb7e5df70ee8745c31c34230b9510d508ebeb4a28139a0f151d",
+      "by": "Harris Wekselblatt",
+      "at": "2026-12-03T04:50:50.510Z",
+      "to": "ci-run",
+      "reason": "ci.defer_heavy: the rule marks this check \"defer\": \"ci\""
+    },
+    {
+      "obligation": "o2",
+      "obligation_digest": "sha256:adf068f9d29ffa9c279ca55485e2aa07bac0b70b49425ee6b635695dd8c0f55e",
+      "subject": "sha256:c36843e26463bdb7e5df70ee8745c31c34230b9510d508ebeb4a28139a0f151d",
+      "by": "Harris Wekselblatt",
+      "at": "2026-12-03T04:50:50.523Z",
+      "to": "ci-run",
+      "reason": "ci.defer_heavy: the test guard (block mode) runs in CI"
+    },
+    {
+      "obligation": "o1",
+      "obligation_digest": "sha256:547149be10cab1d2faf6e5ca23fbf6d5a1fca312cbda302db9aa84f8c5645030",
+      "subject": "sha256:57ee754b3c729d50a16a4c7611915fc37455e6152dbaeb7efbab9f6f5769b045",
+      "by": "Harris Wekselblatt",
+      "at": "2026-12-03T04:55:43.569Z",
+      "to": "ci-run",
+      "reason": "ci.defer_heavy: the rule marks this check \"defer\": \"ci\""
+    },
+    {
+      "obligation": "o2",
+      "obligation_digest": "sha256:0c73b28236089eef7364670987eafcc32e6fe17189e0c915e01c4bd0bf73e928",
+      "subject": "sha256:57ee754b3c729d50a16a4c7611915fc37455e6152dbaeb7efbab9f6f5769b045",
+      "by": "Harris Wekselblatt",
+      "at": "2026-12-03T04:55:43.576Z",
+      "to": "ci-run",
+      "reason": "ci.defer_heavy: the test guard (block mode) runs in CI"
+    },
+    {
+      "obligation": "o1",
+      "obligation_digest": "sha256:547149be10cab1d2faf6e5ca23fbf6d5a1fca312cbda302db9aa84f8c5645030",
+      "subject": "sha256:78e40120ebcb5038c9b422af98a54bd513771290805b0fc2f18037b8462511b8",
+      "by": "Harris Wekselblatt",
+      "at": "2026-12-03T04:58:14.009Z",
+      "to": "ci-run",
+      "reason": "ci.defer_heavy: the rule marks this check \"defer\": \"ci\""
+    },
+    {
+      "obligation": "o2",
+      "obligation_digest": "sha256:bf8da14738d12088827eccf042e13406863ead7efe4f6077b86fa1a9f622118c",
+      "subject": "sha256:78e40120ebcb5038c9b422af98a54bd513771290805b0fc2f18037b8462511b8",
+      "by": "Harris Wekselblatt",
+      "at": "2026-12-03T04:58:14.015Z",
+      "to": "ci-run",
+      "reason": "ci.defer_heavy: the test guard (block mode) runs in CI"
+    },
+    {
+      "obligation": "o1",
+      "obligation_digest": "sha256:547149be10cab1d2faf6e5ca23fbf6d5a1fca312cbda302db9aa84f8c5645030",
+      "subject": "sha256:b15ef3ab6f27ddf3819d4546b87eba448d9252b47920ba67b00950ea0a04a51b",
+      "by": "Harris Wekselblatt",
+      "at": "2026-12-03T05:08:46.796Z",
+      "to": "ci-run",
+      "reason": "ci.defer_heavy: the rule marks this check \"defer\": \"ci\""
+    },
+    {
+      "obligation": "o2",
+      "obligation_digest": "sha256:d0ea4ec887745459770d606a400040631ddac53ad8a2e76f18d06814aae24c6b",
+      "subject": "sha256:b15ef3ab6f27ddf3819d4546b87eba448d9252b47920ba67b00950ea0a04a51b",
+      "by": "Harris Wekselblatt",
+      "at": "2026-12-03T05:08:46.803Z",
+      "to": "ci-run",
+      "reason": "ci.defer_heavy: the test guard (block mode) runs in CI"
+    },
+    {
+      "obligation": "o1",
+      "obligation_digest": "sha256:547149be10cab1d2faf6e5ca23fbf6d5a1fca312cbda302db9aa84f8c5645030",
+      "subject": "sha256:cc1ab3054b179daf41c35cf04c6d510cbe4028a406cd2e1425d2657ddf188803",
+      "by": "Harris Wekselblatt",
+      "at": "2026-12-03T21:35:46.817Z",
+      "to": "ci-run",
+      "reason": "ci.defer_heavy: the rule marks this check \"defer\": \"ci\""
+    },
+    {
+      "obligation": "o2",
+      "obligation_digest": "sha256:b6688a7a20551fbb13a6f1d745ced6366d08b52852b6dd5cf74f7bed4b04961f",
+      "subject": "sha256:cc1ab3054b179daf41c35cf04c6d510cbe4028a406cd2e1425d2657ddf188803",
+      "by": "Harris Wekselblatt",
+      "at": "2026-12-03T21:35:46.828Z",
+      "to": "ci-run",
+      "reason": "ci.defer_heavy: the test guard (block mode) runs in CI"
+    },
+    {
+      "obligation": "o1",
+      "obligation_digest": "sha256:547149be10cab1d2faf6e5ca23fbf6d5a1fca312cbda302db9aa84f8c5645030",
+      "subject": "sha256:30d4865124c021a3bdcf8a1f645138cb6460863faffc61f913b1604ba3a87de2",
+      "by": "Harris Wekselblatt",
+      "at": "2026-12-04T21:54:04.110Z",
+      "to": "ci-run",
+      "reason": "ci.defer_heavy: the rule marks this check \"defer\": \"ci\""
+    },
+    {
+      "obligation": "o2",
+      "obligation_digest": "sha256:0508a81286d793dacca97a997491f05206a3c711a52ed6e5459b0936216533ad",
+      "subject": "sha256:30d4865124c021a3bdcf8a1f645138cb6460863faffc61f913b1604ba3a87de2",
+      "by": "Harris Wekselblatt",
+      "at": "2026-12-04T21:54:04.119Z",
+      "to": "ci-run",
+      "reason": "ci.defer_heavy: the test guard (block mode) runs in CI"
+    },
+    {
+      "obligation": "o1",
+      "obligation_digest": "sha256:547149be10cab1d2faf6e5ca23fbf6d5a1fca312cbda302db9aa84f8c5645030",
+      "subject": "sha256:fcf45d2a90d74331cdfeacf28216b176d604845f80780d58322b99045cceb67c",
+      "by": "Harris Wekselblatt",
+      "at": "2026-12-05T13:19:53.489Z",
+      "to": "ci-run",
+      "reason": "ci.defer_heavy: the rule marks this check \"defer\": \"ci\""
+    },
+    {
+      "obligation": "o2",
+      "obligation_digest": "sha256:55c5d7926f02cba7b453a623ea055fc9ab80a1fd834ef5c63c6516bd5a417bb8",
+      "subject": "sha256:fcf45d2a90d74331cdfeacf28216b176d604845f80780d58322b99045cceb67c",
+      "by": "Harris Wekselblatt",
+      "at": "2026-12-05T13:19:53.513Z",
+      "to": "ci-run",
+      "reason": "ci.defer_heavy: the test guard (block mode) runs in CI"
+    },
+    {
+      "obligation": "o1",
+      "obligation_digest": "sha256:547149be10cab1d2faf6e5ca23fbf6d5a1fca312cbda302db9aa84f8c5645030",
+      "subject": "sha256:4906dbad81d2fee89682de0907f7046ef029d27d95d3ebee5036587a7f26e9f9",
+      "by": "Harris Wekselblatt",
+      "at": "2026-12-05T14:42:33.129Z",
+      "to": "ci-run",
+      "reason": "ci.defer_heavy: the rule marks this check \"defer\": \"ci\""
+    },
+    {
+      "obligation": "o2",
+      "obligation_digest": "sha256:10b66907ac91a4c2442e629b1836831d223cfc0228483f7a1407ff1d6b87c09f",
+      "subject": "sha256:4906dbad81d2fee89682de0907f7046ef029d27d95d3ebee5036587a7f26e9f9",
+      "by": "Harris Wekselblatt",
+      "at": "2026-12-05T14:42:33.138Z",
+      "to": "ci-run",
+      "reason": "ci.defer_heavy: the test guard (block mode) runs in CI"
+    }
+  ]
+}

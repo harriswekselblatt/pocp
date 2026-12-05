@@ -423,14 +423,26 @@ runnable obligations. Every run below is in its own fresh copy of the code.
    error, exit 126 or 127), the result is `inconclusive`. In every case, only a person can
    accept it.
 2. **Detection can't drop.** Small mutants (§11.2's operators) are planted in source files
-   guarded by those checks' requirements, never in tests or runner config. Sites on lines
-   the change touched, and in files the changed tests reach, come first; other guarded sites
-   fill the rest of the budget (`guard.mutants`, default 10). A test reaches a file by a
+   guarded by those checks' requirements, never in tests or runner config, and only where
+   this change can have weakened the tests: in files the changed tests reach (in their old
+   version or their new one, so a test that stops importing a file is still checked on that
+   file's bugs) and in files the change itself touches. Sites on lines the change touched,
+   and in the files the changed tests reach, come first; other sites of touched files fill
+   the rest of the budget (`guard.mutants`, default 10). A file the change neither reaches
+   nor touches gets no planted bug. A file that only passes other files on (JavaScript's
+   `export … from`, a Python `__init__.py`) is followed to the files it names. The sample is
+   drawn from every guarded file instead (`detection.scope` is `"rule"` instead of
+   `"change"`) when a changed test, as it was before the change, reached no guarded file POCP
+   can see (tests that run a command, for example), or when no site is left: otherwise one
+   added import of a small file would narrow the check to that file. A new test file has no
+   earlier version, so the files it reaches itself count; a new file that damages other tests
+   while reaching only files the old tests don't cover isn't sampled. A weakening
+   that matters only in a file outside that set isn't sampled. A test reaches a file by a
    relative import or path, a module or class name matched as a path ending (Python, Go,
    Rust, Java/Kotlin, C#, PHP, Ruby), the same package (Go, Java/Kotlin), or the naming habit
    (`test_calc.py`, `calc_test.go`, `CalcTests.cs` → `calc`/`Calc`). The sample is drawn with
-   `guard.seed` (default 1), so the same code always gets the same sample (in CI, a seed derived
-   from it and the range; see *The seed in CI*). Each mutant runs
+   `guard.seed` (default 1), so the same code always gets the same sample (in CI and in the
+   deep check on a commit, a seed derived from it and the test change; see *The seed in CI*). Each mutant runs
    with the old tests (checks fastest first, stopping at the first that catches it); each
    mutant the old tests catch then runs with the new tests. Every mutant the old tests catch,
    the new tests must catch too (which implies they catch at least as many). Otherwise the
@@ -446,16 +458,29 @@ runnable obligations. Every run below is in its own fresh copy of the code.
    **Only a normal failure catches a mutant.** A check catches a mutant only if it ran to
    the end and failed: the same rule as for base runs in part 1. A run that timed out, was
    killed by a signal, couldn't start, or exited 126 or 127 says nothing about whether the
-   tests catch the mutant (under load, a full suite hits the timeout either way). Such a run
-   is retried once, in a fresh copy with the mutant: if it timed out, with
-   min(3× the limit it hit, max(30 s, 5× the check's measured time on the new code)),
-   otherwise with the same limit. A mutant that runs 5× slower than the suite is as good as
-   hung, so the retry needn't wait longer; a retry that hits the cap is not measured, never
-   a pass. It costs at most one extra run per unfinished check and mutant, and none when
-   every run finishes. Worst case, every sampled mutant hangs every check: each check's
-   limit plus that cap per mutant on a side, spread over the parallel jobs; with the
-   defaults (10 mutants, a 10-minute limit, one check that takes a minute, 4 jobs) about 40
-   minutes of wall time before the result is `inconclusive` (100 minutes without the cap). Only mutant runs are
+   tests catch the mutant (under load, a full suite hits the timeout either way).
+
+   **Bounded limits.** A mutant run's first time limit is 5× the check's measured time on
+   the new code (the new-code baseline), at least 30 s, never more than the check's own limit
+   (`timeout_ms`, else `run.timeout_ms`); with no measured time, the check's own limit. A
+   mutant that makes the suite run 5× slower is as good as hung for a first try. The guard
+   runs at most `jobs` checks at once, by default 2 (CPU cores minus one, at most 2): test
+   suites use several cores each, and four at once slowed each other several times over.
+
+   A run that didn't finish is retried once, in a fresh copy with the mutant: if it timed
+   out, with 2× the bounded limit it hit, never more than the check's own limit (a check whose
+   first run used its own limit: min(3× that, max(30 s, 5× the measured time)), as before),
+   otherwise with the same limit. A retry that hits its limit is not measured, never a pass.
+   It costs at most one extra run per unfinished check and mutant, and none when every run
+   finishes. Worst case, every sampled mutant hangs every check: per mutant, the bounded
+   limit plus the retry on the old side and the bounded limit on the new side, spread over
+   the parallel jobs, then up to 3 mutants settled one at a time at the bounded limit
+   (below). With the defaults (10 mutants, a 10-minute limit, 2 jobs) and one check that
+   takes a minute: 5 + 10 minutes on the old side and 5 on the new, per mutant, so about 115
+   minutes of wall time before the result is `inconclusive` (it was about 80 with 4 jobs and
+   unbounded first runs); with a 27-second suite, about 50. This is the pathological case
+   only: a run that finishes costs what it costs, and fewer suites at once finish sooner.
+   Only mutant runs are
    retried: the baselines in part 1 are not (a baseline that doesn't finish blocks the
    result). A retry that ends normally counts as the run. After a run
    that still didn't finish, the remaining checks still run. The mutant is caught if any
@@ -466,15 +491,57 @@ runnable obligations. Every run below is in its own fresh copy of the code.
    normally nothing is retried, this is the same as stopping at the first failure, and the
    result is unchanged.
 
-   A mutant that isn't measured, on either side, means the result can't be `passed`: it is
+   A mutant the old tests didn't finish on also runs against the new tests (without a
+   retry). If the new tests catch it, it is no gap: whatever the old tests did, the new tests
+   still catch it (`detection.new_caught_old_unmeasured` counts these).
+
+   **Settling.** A mutant still *in doubt* (the old tests didn't finish on it and the new
+   tests didn't catch it, or the old tests caught it and the new tests didn't finish) is run
+   again after every other run of the guard has ended, so nothing else of POCP's runs beside
+   it: the side in doubt only, old side first, only the checks that didn't finish, each with
+   the bounded limit (alone, 5× the measured time is ample for an honest run; a check whose
+   first run wasn't bounded keeps the longest limit it had), no retry. A run that ends normally counts as
+   that side's result: if the old tests then miss the mutant it can't be lost; if they catch
+   it, the new side must catch it too, settled the same way if it didn't finish. At most 3
+   mutants are settled per guard check (`SETTLE_MAX`); more in doubt means the machine or the
+   code hangs broadly, and the rest stay in doubt. Settled mutants carry `settled: [{ side,
+   result }]`, and `detection.settled` counts them. Settling removes only doubt the machine's
+   load caused: a real hang hangs alone too and stays in doubt.
+
+   **Replacing.** A mutant neither side finishes on, each run alone (the old side settled
+   and still not finished, then the new side run alone and still not finished), measured
+   nothing either way, and the new tests behave on it exactly as the old ones did. It is set
+   aside (`replaced: { by }`, kept in `detection.mutants` and listed in `detection.replaced`)
+   and the next mutant in the sample's order takes its place (`replaces`), measured, settled
+   and confirmed like the others. At most 3 are replaced per guard check (`REPLACE_MAX`); past
+   that, or when no mutant is left, doubt stays doubt. Never replaced: a mutant the old tests
+   caught, or one the new tests finish on (deleting the only test that hangs on a mutant still
+   can't pass). A replaced mutant counts nowhere: `sampled` and every other count are over
+   the mutants kept.
+
+   **Confirming.** A mutant that looks lost (the old tests caught it, the new tests missed
+   it) runs again on both sides, alone, after settling: every check, each with the bounded limit. Under load a test can fail for reasons of its own (a per-test timeout), which
+   reads as a catch; a mutant in a file the change never touched then looked lost on a change
+   that only adds a test. Only a loss seen again (the old tests catch it again and the new
+   tests miss it again) counts. Anything else (the old tests miss it or don't finish alone,
+   or the new tests catch it or don't finish alone) leaves it *unresolved*: the evidence
+   disagrees, so the result is `inconclusive` with `unfinished` (not cached, not covered by a
+   test approval; proving again adds evidence), never `passed`. A side settled alone above
+   isn't run again. Confirming stops at the first loss seen again (the verdict is then
+   `detection-dropped`) and after 3 mutants (`CONFIRM_MAX`); a loss not confirmed counts as a
+   loss, as before. Confirmed mutants carry `confirmed: { old, new? }` and, when unresolved,
+   `unresolved: true`; `detection.confirmed` counts them and `detection.unresolved` lists the
+   unresolved ones. Confirming only ever re-runs the same sampled mutants: the sample and the
+   pool it is drawn from are unchanged, and no mutant is dropped or replaced by it.
+
+   A mutant still in doubt after that means the result can't be `passed`: it is
    `inconclusive`, and the summary names the mutant, so a person decides (or the check is
    proved again with `--force` once it can finish). A pass rests on evidence that every
    sampled mutant the old tests catch, the new tests catch too.
    - *Old side:* the old tests may hang on the mutant for real (an infinite loop it causes,
      which is how they "catch" it) or the machine was too loaded; the guard can't tell which.
      Counting it as caught would let load raise the bar for the new tests; counting it as not
-     caught would let a change delete the only test that hangs on it. The mutant doesn't run
-     on the new side.
+     caught would let a change delete the only test that hangs on it.
    - *New side:* the old tests caught the mutant normally and the new tests' run didn't
      finish, so whether detection dropped is unknown.
    - A mutant the new tests measurably miss is a drop on its own, so `detection-dropped`
@@ -545,16 +612,20 @@ assertion caught" (no test changed, so no guard), or hide either in a merge comm
 that fails where the packet claimed a pass is `rerun_failed`.
 
 **The seed in CI.** For checks that judge a pull request (the net change, or the single
-commit of a one-commit range), verify doesn't use `guard.seed` as is: it derives the seed
-from `guard.seed`, the merge base and the head (the first 8 hex digits of
-`sha256("pocp-guard-seed\0<seed>\0<base>\0<head>")`, masked to 31 bits). A sample fixed in advance (`guard.seed` alone) lets an agent looping locally
-learn exactly which mutants it must keep catching; the derived seed is not the one `prove`
-used, and it changes with every new head. It is still a pure function of the range, so a
-verify re-run on the same range draws the same sample, and the seed is recorded (`net.seed`,
-`detection.seed`, and in the re-run's name). It is not secret: an author who knows the base
-can compute it for a candidate head, and could try heads until the sample misses what the
-change weakened, paying a full guard run per try. Part 1 (old tests on the new code) doesn't
-depend on the seed at all.
+commit of a one-commit range), and for the deep check on a commit already made, verify doesn't
+use `guard.seed` as is: it derives the seed from `guard.seed` and the content of the test
+change, which is the guarded files that changed, each with its blob id before and after
+(the first 8 hex digits of `sha256("pocp-guard-seed-v2\0<seed>\0<change id>")`, masked to 31
+bits; the change id is the one a local approval is saved under). A sample fixed in advance
+(`guard.seed` alone) lets an agent looping locally learn exactly which mutants it must keep
+catching; the derived seed is not the one `prove` used, and it changes with every edit to the
+changed tests. It doesn't depend on commit ids: the same test change draws the same sample
+however often it is committed, amended, rebased or re-run, and the seed is recorded
+(`net.seed`, `detection.seed`, the deep record's `seed`, and in the re-run's name). It is not
+secret: an author can compute it for a candidate edit, and could edit the tests again until
+the sample misses what the change weakened, paying a full guard run per try. That only helps
+when the files in the sample's scope have more sites than the budget; with fewer, every
+sample is all of them. Part 1 (old tests on the new code) doesn't depend on the seed at all.
 
 Packets made before this check carry a free-text `manual` sign-off instead. `verify` still
 accepts it for those commits, as an attestation, and says so.
@@ -612,8 +683,9 @@ shebang such as node or python, where the block would be a syntax error, or one 
 `exec` or `exit`, where the block might never run) is chained: it moves to
 `<hook>.pre-pocp` and pocp installs a hook that runs it first (so formatters see the commit
 first; a failure still stops it), then pocp's step. Reinstalling changes nothing, and
-`pocp hooks uninstall` moves the original back. Hooks an older pocp appended to such a hook
-are reported by `pocp hooks status` and `pocp doctor`, and repaired by `pocp hooks install`.
+`pocp hooks uninstall` moves the original back, and `pocp hooks on` turns them all back on.
+Hooks an older pocp appended to such a hook are reported by `pocp hooks status` and
+`pocp doctor`, and repaired by `pocp hooks install`.
 
 **Hooks without pocp.** The hooks look for pocp in `POCP_BIN`, then the project's own
 `node_modules/.bin/pocp`, then `PATH`, then the pocp that installed them (its absolute path is
@@ -795,7 +867,7 @@ with `--accept-policy-change`. Removing a glob from `ci.files` is a loosening.
 commands from `verify.require_ci`, lowering `guard.tests` (block > attest > warn > off),
 dropping any glob the test guard uses (whether set by `test_globs`/`runner_globs`, their
 defaults, or `extra_*`), lowering `area_depth`, changing `run.env` from `minimal` or adding
-names to `run.env_allow`, removing globs from `ci.files`, dropping checks from
+names to `run.env_allow`, adding folders to `snapshot.link` (they aren't in the commit), removing globs from `ci.files`, dropping checks from
 `ci.required_checks`, turning off `ci.require_pull_request` or `ci.enforce_admins`, or
 changing `ci.branch`, lowering `guard.mutants` or changing `guard.seed`. Until approved, the
 base's stricter values stay in force.
@@ -970,6 +1042,8 @@ disables it). The module's default export may provide `name`, `requirementsFor`,
 pocp init [--hooks]               create .proof/ (and install git hooks with --hooks)
 pocp hooks install|uninstall|status  manage the git hooks; status reports a hook git would skip
                                   (missing or not executable). Refuses a shared core.hooksPath without --force
+pocp hooks on [--force]           turn the hooks back on: reinstalls what is missing or not executable, and
+                                  removes a core.hooksPath (this repository's own) that names a folder with no hooks
 pocp rules check                  validate rules.json
 pocp open --intent … --touch …    open a packet (adds required obligations; --draft)
 pocp add <packet> --test "…"      add an obligation (also --command, --probe, --manual)
@@ -1068,7 +1142,10 @@ catch rate rather than one inferred from history.
 
 All are thin wrappers around `pocp gate --json` and friends.
 
-- **Git hooks:** `pre-commit` (gate), `prepare-commit-msg` (trailer), `post-commit` (land).
+- **Git hooks:** `pre-commit` (gate), `prepare-commit-msg` (trailer), `post-commit` (land, and
+  queue the deep check), `pre-push` (`pocp ship`). For the pre-commit framework,
+  `.pre-commit-hooks.yaml` gives the same steps as the hook ids `pocp-gate`, `pocp-trailer`,
+  `pocp-land`, `pocp-deep` and `pocp-ship`.
 - **Coding agents:** any harness with pre-edit or pre-commit hooks calls `pocp gate --json`
   and shows the reasons to the agent. A pre-edit hook can require a packet before files
   matching `triggers.globs` are edited. Examples are provided for common harnesses.

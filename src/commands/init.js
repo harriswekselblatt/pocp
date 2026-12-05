@@ -5,14 +5,14 @@ import { EXIT } from '../errors.js';
 import { LIVE_VARIABLE, LOCAL_MODE_TRADE, STATUS_CHECK, createApprovalLabels, goLive, localVerifyCommand, requiredChecksPlan } from '../ci-github.js';
 import { UsageError } from '../cli-args.js';
 import { APPROVAL_LABELS } from '../doctor.js';
-import { formatLayout, hooksHealth, initProofDir, installHooks, writeGithubWorkflows } from '../init.js';
+import { firstRule, formatLayout, hooksHealth, initProofDir, installHooks, writeGithubWorkflows } from '../init.js';
 import { BADGE_MARKDOWN, badgeInteractive, badgeLines, offerBadge } from '../badge.js';
 import { git } from '../git.js';
 import { out } from '../cli/shared.js';
 
 export async function run({ flags, json }) {
   if (flags.local && flags.github) throw new UsageError('init: choose --github (CI checks every pull request) or --local (no CI), not both');
-  const r = initProofDir(process.cwd(), { deep: Boolean(flags.deep), github: Boolean(flags.github), local: Boolean(flags.local) });
+  const r = initProofDir(process.cwd(), { deep: Boolean(flags.deep), github: Boolean(flags.github), local: Boolean(flags.local), testRule: Boolean(flags['test-rule']) });
   let hooks = null;
   // Local mode without the hooks would check nothing at all.
   if (flags.hooks || flags.local) hooks = installHooks(process.cwd(), { force: flags.force });
@@ -28,7 +28,7 @@ export async function run({ flags, json }) {
   if (onGithub && !flags['no-live']) {
     live = goLive(process.cwd(), requiredChecksPlan(process.cwd(), JSON.parse(fs.readFileSync(path.join(process.cwd(), '.proof', 'config.json'), 'utf8'))), { protect: false });
   }
-  out(json, { created: r.created, hooks, test_layout: r.layout, ...(flags.local ? { mode: 'local' } : {}), ...(github ? { github } : {}), ...(labels ? { labels } : {}), ...(live ? { live } : {}), ...(flags.badge ? { badge: BADGE_MARKDOWN } : {}) }, [
+  out(json, { created: r.created, hooks, test_layout: r.layout, ...(flags.local ? { mode: 'local' } : {}), ...(github ? { github } : {}), ...(labels ? { labels } : {}), ...(live ? { live } : {}), ...(r.first_rule ? { first_rule: r.first_rule } : {}), ...(flags.badge ? { badge: BADGE_MARKDOWN } : {}) }, [
     r.created.length ? `created ${r.created.join(', ')}` : '.proof/ already set up',
     ...(r.config_created ? [flags.deep
       ? 'test guard: deep (guard.mutants 10): test edits are also checked with 10 planted bugs; slower'
@@ -38,9 +38,11 @@ export async function run({ flags, json }) {
     hooks?.refused ? `hooks not installed: ${hooks.refused}` : hooks ? `hooks installed in ${hooks.dir}` : Object.values(hooksHealth(process.cwd()).hooks).some((v) => v === 'ok') ? 'hooks: already installed' : 'hooks not installed (run "pocp hooks install")',
     ...(hooks?.chained || []).map((n) => `${n}: chained (the existing hook is now ${n}.pre-pocp and runs first)`),
     ...(hooks?.warnings || []).map((w) => `warning: ${w}`),
+    ...firstRuleLines(r.first_rule),
+    // Local mode: nothing about GitHub (labels, workflows, branch settings), only what applies here.
     ...(flags.local ? [
       `local mode (ci.mode "local"): ${LOCAL_MODE_TRADE}`,
-      `  before merging: ${localVerifyCommand(process.cwd())}   (pocp init --github adds CI later)`,
+      `  before merging: ${localVerifyCommand(process.cwd())}`,
     ] : !github && r.config_created ? ['CI: not set up. Choose: pocp init --github (CI re-checks every pull request) or pocp init --local (no CI: the hooks are the gate)'] : []),
     ...(github ? [
       github.written.length ? `wrote ${github.written.join(', ')} (POCP actions pinned to ${github.ref})` : 'GitHub workflows already present',
@@ -54,6 +56,16 @@ export async function run({ flags, json }) {
     ] : []),
     ...(flags.badge ? badgeLines() : []),
   ].join('\n'));
+  // At a terminal, the first rule is asked about once (only "y" or "yes" adds it).
+  if (!hooks?.refused && r.first_rule && !r.first_rule.added && r.first_rule.command && badgeInteractive({ json, flags: {}, configCreated: true })) {
+    const rl = (await import('node:readline/promises')).createInterface({ input: process.stdin, output: process.stdout });
+    let answer = '';
+    try { answer = await rl.question('Add this first rule now? [y/N] '); } catch { /* closed: no */ } finally { rl.close(); }
+    if (/^\s*y(es)?\s*$/i.test(answer)) {
+      const added = firstRule(process.cwd(), { add: true });
+      process.stdout.write(`${added?.added ? 'first rule added to .proof/rules.json' : `first rule not added: ${added?.reason || 'no npm test script'}`}\n`);
+    }
+  }
   // Last, and only on a first setup at a terminal: one yes/no question about the README badge,
   // defaulting to no. A yes prints it to paste; no file is changed.
   if (!hooks?.refused && badgeInteractive({ json, flags, configCreated: r.config_created })) {
@@ -65,4 +77,13 @@ export async function run({ flags, json }) {
     }
   }
   return hooks?.refused ? EXIT.usage : EXIT.ok;
+}
+
+/** What init says about the first rule: added, offered (with the command that adds it), or not added and why. */
+export function firstRuleLines(first) {
+  if (!first) return [];
+  const what = `run "npm test" whenever a file in ${first.rule.globs.join(', ')} changes`;
+  if (first.added) return [`first rule added (.proof/rules.json, "${first.rule.id}"): ${what}`];
+  if (first.command) return [`first rule (offered, not added): package.json has a test script, so a first rule could ${what}. To add it: ${first.command} (or write your own in .proof/rules.json)`];
+  return [`first rule not added: ${first.reason}`];
 }
