@@ -1,6 +1,6 @@
 import * as g from './git.js';
 import * as P from './packets.js';
-import { dontRewrite, UNFINISHED_PROOF } from './remedies.js';
+import { BEFORE_ASKING, dontRewrite, STUCK, UNFINISHED_PROOF } from './remedies.js';
 import { normalizeObligation, obligationDigest } from './obligations.js';
 import { DEEP_PENDING } from './guard-check.js';
 
@@ -180,7 +180,7 @@ export async function runFix(engine, { intent, test, mode, actor } = {}) {
         code: 'failed_proof',
         what: `${f.obligation} fails on this exact code${f.before ? ' (it failed here before, so it was not run again)' : ''}${f.log ? ` · log ${f.log}` : ''}`,
         why: 'a required check fails, so the change would break what it protects.',
-        next: 'fix the code (not the tests), stage it, and run pocp fix again',
+        next: `fix the code (not the tests), stage it, and run pocp fix again; ${STUCK}`,
         by: 'agent',
       });
     }
@@ -195,6 +195,8 @@ export async function runFix(engine, { intent, test, mode, actor } = {}) {
     needs_agent: dedupe(needsAgent),
     needs_person: dedupe(needsPerson),
     advice: needsPerson.length ? dontRewrite(needsPerson) : null,
+    // A held test change: what the agent checks before asking anyone (see BEFORE_ASKING).
+    ...(needsPerson.some((x) => x.code === 'test_change') ? { before_asking: BEFORE_ASKING } : {}),
     // Why a person must approve, in the words the pocp status and PR comment use (hold.js).
     ...(gate.hold ? { hold: gate.hold } : {}),
     // Not a hold: test changes committed as "deep check pending", and where the result shows.
@@ -264,12 +266,13 @@ export function formatFix(r) {
     : (onlyTests ? 'CI requires human approval of the test change' : 'CI requires human approval (see below)');
   const head = r.ok
     ? r.needs_person.length
-      ? `pocp fix: committable now; ${awaiting}`
+      ? `pocp fix: held for a person: ${awaiting}. You can still commit.`
       : r.actions.some((a) => a.handed_to_ci?.length) || r.gate?.handed_to_ci?.length
         ? 'pocp fix: ready to commit (git commit); some checks were handed to CI, which runs them before merge'
         : 'pocp fix: ready to commit (git commit)'
     : r.needs_person.length && !r.needs_agent.length ? 'pocp fix: needs a person' : 'pocp fix: needs you';
   lines.push(head);
+  if (r.before_asking) lines.push(`  first: ${r.before_asking}`);
   for (const a of r.actions) {
     if (a.action === 'open') lines.push(`  did: opened ${a.packet} for ${a.files.length} file(s) with checks ${a.checks.join(', ') || 'none'}${a.check_from ? ` (check "${a.check}"${a.check_cwd ? ` in ${a.check_cwd}` : ''} from ${a.check_from})` : ''}${a.intent ? `; intent "${a.intent}" (pass --intent to say what the change does)` : ''}`);
     else if (a.action === 'widen') lines.push(`  did: widened ${a.packet} to cover ${a.files.join(', ')}${a.checks_added.length ? `; required checks added: ${a.checks_added.join(', ')}` : ''}`);

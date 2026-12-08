@@ -4,6 +4,7 @@
   "intent": "Deep check queue: the post-commit hook queues, one background worker per repository checks",
   "touches": [
     ".pre-commit-hooks.yaml",
+    "docs/demo.svg",
     "examples/gitlab/.gitlab-ci.yml",
     "package.json",
     "plugins/pocp/.claude-plugin/plugin.json",
@@ -27,13 +28,16 @@
     "src/ship.js",
     "src/store.js",
     "test/billing-workflows.test.js",
+    "test/claude-plugin.test.js",
     "test/contain.test.js",
     "test/deep-queue.test.js",
+    "test/demo.test.js",
     "test/e2e-approve-local.test.js",
     "test/e2e-cli.test.js",
     "test/e2e-local-mode.test.js",
     "test/e2e-ship-range.test.js",
     "test/e2e-ship.test.js",
+    "test/golden/failed-proof-local.json",
     "test/hold.test.js",
     "test/hooks-on.test.js",
     "test/init-setup.test.js",
@@ -56,11 +60,15 @@
       "id": "o2",
       "kind": "guard",
       "files": [
-        "examples/gitlab/.gitlab-ci.yml"
+        "docs/demo.svg",
+        "test/claude-plugin.test.js",
+        "test/demo.test.js",
+        "test/e2e-local-mode.test.js",
+        "test/golden/failed-proof-local.json"
       ],
       "mutants": 0,
       "seed": 1,
-      "text": "Existing tests or test setup changed (examples/gitlab/.gitlab-ci.yml): the old tests still pass on the new code, and a person reviews the change (fast mode: without planted bugs POCP can't show the tests still catch what they caught)",
+      "text": "Existing tests or test setup changed (docs/demo.svg, test/claude-plugin.test.js, test/demo.test.js, test/e2e-local-mode.test.js, test/golden/failed-proof-local.json): the old tests still pass on the new code, and a person reviews the change (fast mode: without planted bugs POCP can't show the tests still catch what they caught)",
       "source": "guard:tests"
     }
   ],
@@ -377,6 +385,46 @@
       "obligation": "o2",
       "by": "Harris Wekselblatt",
       "subject": "sha256:4906dbad81d2fee89682de0907f7046ef029d27d95d3ebee5036587a7f26e9f9"
+    },
+    {
+      "at": "2026-12-08T01:23:05.414Z",
+      "event": "touches_widened",
+      "added": [
+        "docs/demo.svg",
+        "test/claude-plugin.test.js",
+        "test/demo.test.js",
+        "test/golden/failed-proof-local.json"
+      ],
+      "by": "Harris Wekselblatt"
+    },
+    {
+      "at": "2026-12-08T01:23:05.414Z",
+      "event": "guard_replaced",
+      "removed": [
+        "o2"
+      ]
+    },
+    {
+      "at": "2026-12-08T01:23:05.414Z",
+      "event": "requirements_synced",
+      "added": [
+        "o2"
+      ],
+      "policy": "sha256:88811b303f226aae03f38fa54abda0992c94aee03b1cdfad7c209c6f698c29c3"
+    },
+    {
+      "at": "2026-12-08T01:23:05.742Z",
+      "event": "handed_to_ci",
+      "obligation": "o1",
+      "by": "Harris Wekselblatt",
+      "subject": "sha256:1fada8f40c26f0e371d2a3e4a0b6b68b0515da8446322fba41e9447d790fcdeb"
+    },
+    {
+      "at": "2026-12-08T01:23:05.750Z",
+      "event": "handed_to_ci",
+      "obligation": "o2",
+      "by": "Harris Wekselblatt",
+      "subject": "sha256:1fada8f40c26f0e371d2a3e4a0b6b68b0515da8446322fba41e9447d790fcdeb"
     }
   ],
   "deferrals": [
@@ -521,6 +569,24 @@
       "subject": "sha256:4906dbad81d2fee89682de0907f7046ef029d27d95d3ebee5036587a7f26e9f9",
       "by": "Harris Wekselblatt",
       "at": "2026-12-05T14:42:33.138Z",
+      "to": "ci-run",
+      "reason": "ci.defer_heavy: the test guard (block mode) runs in CI"
+    },
+    {
+      "obligation": "o1",
+      "obligation_digest": "sha256:547149be10cab1d2faf6e5ca23fbf6d5a1fca312cbda302db9aa84f8c5645030",
+      "subject": "sha256:1fada8f40c26f0e371d2a3e4a0b6b68b0515da8446322fba41e9447d790fcdeb",
+      "by": "Harris Wekselblatt",
+      "at": "2026-12-08T01:23:05.742Z",
+      "to": "ci-run",
+      "reason": "ci.defer_heavy: the rule marks this check \"defer\": \"ci\""
+    },
+    {
+      "obligation": "o2",
+      "obligation_digest": "sha256:53968ed1ec140090ca3c97a6429d1189c6401d799b9e72ab53cc3dfc78160dc8",
+      "subject": "sha256:1fada8f40c26f0e371d2a3e4a0b6b68b0515da8446322fba41e9447d790fcdeb",
+      "by": "Harris Wekselblatt",
+      "at": "2026-12-08T01:23:05.750Z",
       "to": "ci-run",
       "reason": "ci.defer_heavy: the test guard (block mode) runs in CI"
     }

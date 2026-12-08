@@ -21,7 +21,8 @@ the checks itself and ties each result to the exact staged code.
   the packet, adds the checks the rules require, proves the exact staged code, and stages the
   packet. Then `git commit`. Run it again after every change; it never re-runs a check that
   already passed (or failed) on the same code.
-- If a check fails, fix the code, not the tests, and run `pocp fix` again.
+- If a check fails, fix the code, not the tests, and run `pocp fix` again. If you can't, see
+  *When you're stuck* below.
 - If `pocp fix` says a test change is committed as *deep check pending*, commit and carry on:
   the old tests pass on the new code, and POCP checks the new tests with planted bugs after the
   commit, in the background. It is not passed yet, so never describe it as passed. Nobody has to
@@ -34,6 +35,16 @@ the checks itself and ties each result to the exact staged code.
 - `pocp attest <packet> <obligation> --by <name>` records a manual sign-off. Only attest what
   was actually reviewed, by the person who reviewed it. Attestations are named and visible in
   the commit. `pocp fix` never attests.
+
+**When you're stuck**
+
+If a check still fails and you can't make the code pass, stop. Leave the change uncommitted
+and tell the user what blocks you: which check fails, what you tried, and what you think is
+wrong. That is a good outcome, not a failure. Don't change, loosen or remove a test only to get
+the commit through: POCP flags that test change for a person, and a person who approves it
+without reading it merges the bug. When POCP holds a test change, it prints a `first:` line;
+read it before asking anyone to approve. Ask for approval when the test change is right on its
+own (you added tests, the behavior is meant to change, or the old test was wrong), and say which.
 
 **At the start of a session, and before a push or merge**
 

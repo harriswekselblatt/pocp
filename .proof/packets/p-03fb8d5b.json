@@ -1,0 +1,101 @@
+{
+  "pocp": 1,
+  "id": "p-03fb8d5b",
+  "intent": "Review fixes: good test changes still go to a person; accurate deep-mode cost and push behavior in setup",
+  "touches": [
+    "docs/demo.svg",
+    "src/fix.js",
+    "src/remedies.js",
+    "test/claude-plugin.test.js",
+    "test/demo.test.js",
+    "test/e2e-fix-wording.test.js",
+    "test/e2e-local-mode.test.js",
+    "test/golden/failed-proof-local.json"
+  ],
+  "obligations": [
+    {
+      "id": "o1",
+      "kind": "test",
+      "run": "node --test test/*.test.js",
+      "changed_test_command": [
+        "node",
+        "--test",
+        "{tests}"
+      ],
+      "source": "rule:test-suite"
+    },
+    {
+      "id": "o2",
+      "kind": "guard",
+      "files": [
+        "docs/demo.svg",
+        "test/claude-plugin.test.js",
+        "test/demo.test.js",
+        "test/e2e-fix-wording.test.js",
+        "test/e2e-local-mode.test.js",
+        "test/golden/failed-proof-local.json"
+      ],
+      "mutants": 0,
+      "seed": 1,
+      "text": "Existing tests or test setup changed (docs/demo.svg, test/claude-plugin.test.js, test/demo.test.js, test/e2e-fix-wording.test.js, test/e2e-local-mode.test.js, test/golden/failed-proof-local.json): the old tests still pass on the new code, and a person reviews the change (fast mode: without planted bugs POCP can't show the tests still catch what they caught)",
+      "source": "guard:tests"
+    }
+  ],
+  "state": "open",
+  "policy": "sha256:88811b303f226aae03f38fa54abda0992c94aee03b1cdfad7c209c6f698c29c3",
+  "policy_repo": "sha256:88811b303f226aae03f38fa54abda0992c94aee03b1cdfad7c209c6f698c29c3",
+  "opened_at": "2026-12-08T01:41:23.871Z",
+  "opened_by": "Harris Wekselblatt",
+  "proofs": [],
+  "attestations": [],
+  "history": [
+    {
+      "at": "2026-12-08T01:41:23.871Z",
+      "event": "opened",
+      "by": "Harris Wekselblatt"
+    },
+    {
+      "at": "2026-12-08T01:41:23.871Z",
+      "event": "requirements_synced",
+      "added": [
+        "o1",
+        "o2"
+      ],
+      "policy": "sha256:88811b303f226aae03f38fa54abda0992c94aee03b1cdfad7c209c6f698c29c3"
+    },
+    {
+      "at": "2026-12-08T01:41:24.099Z",
+      "event": "handed_to_ci",
+      "obligation": "o1",
+      "by": "Harris Wekselblatt",
+      "subject": "sha256:1a9448dbcd25cb53518a5bd5df77b3157637e358ec9a13aa0b433d09db6e4df6"
+    },
+    {
+      "at": "2026-12-08T01:41:24.106Z",
+      "event": "handed_to_ci",
+      "obligation": "o2",
+      "by": "Harris Wekselblatt",
+      "subject": "sha256:1a9448dbcd25cb53518a5bd5df77b3157637e358ec9a13aa0b433d09db6e4df6"
+    }
+  ],
+  "deferrals": [
+    {
+      "obligation": "o1",
+      "obligation_digest": "sha256:547149be10cab1d2faf6e5ca23fbf6d5a1fca312cbda302db9aa84f8c5645030",
+      "subject": "sha256:1a9448dbcd25cb53518a5bd5df77b3157637e358ec9a13aa0b433d09db6e4df6",
+      "by": "Harris Wekselblatt",
+      "at": "2026-12-08T01:41:24.099Z",
+      "to": "ci-run",
+      "reason": "ci.defer_heavy: the rule marks this check \"defer\": \"ci\""
+    },
+    {
+      "obligation": "o2",
+      "obligation_digest": "sha256:279740cc7858a2dbec1ae8d7e5aeee25ddb550f81f2f7b155399b35174cfd1b1",
+      "subject": "sha256:1a9448dbcd25cb53518a5bd5df77b3157637e358ec9a13aa0b433d09db6e4df6",
+      "by": "Harris Wekselblatt",
+      "at": "2026-12-08T01:41:24.106Z",
+      "to": "ci-run",
+      "reason": "ci.defer_heavy: the test guard (block mode) runs in CI"
+    }
+  ]
+}
