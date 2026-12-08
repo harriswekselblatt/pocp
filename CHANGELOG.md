@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+A stuck agent is pointed at better work, not at a test edit. Wording and instructions only:
+no verdict changes.
+
+- **A held test change no longer reads as the way through.** `pocp fix` said "committable now;
+  CI requires human approval of the test change". It now says "held: … (a commit is allowed)",
+  followed by a `first:` line: a test changed or removed so a failing check would pass isn't a
+  fix; undo it and fix the code, or stop and tell the user what blocks you; ask for approval
+  only when the old test itself was wrong. `--json` carries it as `before_asking`. In an earlier
+  study, agents under POCP committed only when they had edited a test to get through, and
+  this message was their way to a commit.
+- **A failing check now gives an honest way out.** Alongside "fix the code (not the tests)":
+  if you can't make it pass, stop, leave the change uncommitted and say what blocks you.
+- **Agent instructions and the Claude plugin's skill** gain a "When you're stuck" section.
+- **The plugin's setup asks how hard to check test edits.** It times the tests and recommends
+  deep mode (`--deep`) when a full run takes under about 30 seconds. Before, the setup never
+  mentioned deep mode, so every plugin user got fast mode, which holds every test edit for a
+  person, good ones included.
+
 ## 1.6.0 (2026-12-05)
 
 Commits don't wait, and approvals stick (deep mode, `guard.tests: "block"`).

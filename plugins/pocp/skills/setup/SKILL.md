@@ -33,7 +33,23 @@ Give the user these two options, one line each, and let them choose:
 - **Local only** (`pocp init --local`): the git hooks on this machine are the gate. Nothing runs
   in CI and nothing blocks a merge.
 
-**4. Install and initialize**
+**4. Ask how hard to check test edits**
+
+This is a separate choice from step 3. Time one full run of the test command from step 2 (ask
+first if it is slow or touches anything outside the repository), then give the user both options in
+a sentence or two each, and recommend one:
+
+- **Deep** (`--deep`): when a change edits tests, POCP plants small bugs in the code and checks
+  that the new tests still catch every one the old tests caught. A test edit that passes goes
+  through with no one asked. It runs the affected tests a couple of dozen times per test edit
+  (old and new tests, on each planted bug), in the background after the commit; a push waits for
+  it if it hasn't finished, and with GitHub CI it runs in CI too.
+  **Recommend it when a full test run takes under about 30 seconds.**
+- **Fast** (the default): every edit to an existing test is held for the user to approve, even a
+  good one. Recommend it when the tests are slower. It can be switched to deep later by setting
+  `"guard": { "mutants": 10 }` in `.proof/config.json`, in a commit of its own.
+
+**5. Install and initialize**
 
 - Node project (a `package.json` at the root): `npm install --save-dev proof-of-change`, then use
   `npx pocp …`. Anything else: ask before running `npm install -g proof-of-change`, then use `pocp …`.
@@ -42,11 +58,11 @@ Give the user these two options, one line each, and let them choose:
   flags anything else in it. Ask the user, then commit `package.json` and its lockfile on their
   own (`git commit -m "Add proof-of-change"`).
 - With GitHub CI, then make a branch: `git checkout -b adopt-pocp`.
-- Run the `init` command the user chose. It creates `.proof/` and prints the test layout it found.
+- Run the `init` command the user chose, with `--deep` added if they chose deep mode. It creates `.proof/` and prints the test layout it found.
 - With GitHub CI, fill in the toolchain and install command in `.github/workflows/pocp.yml` (the
   lines marked ▶) from what the project uses: CI runs every check on a fresh machine.
 
-**5. Write the first rule**
+**6. Write the first rule**
 
 In `.proof/rules.json`, replace `"requirements": []` with one rule that maps the source folders
 from step 2 to the test command, and keep the rest of the file as `init` wrote it:
@@ -66,7 +82,7 @@ This first rule judges every later change, so the user decides it, not you. Show
 as written, the command it runs, and a few of the files its globs cover (`git ls-files` filtered
 by them), and ask them to confirm or correct it before you go on.
 
-**6. Commit, with the user's go-ahead**
+**7. Commit, with the user's go-ahead**
 
 - Stage the changes and run `pocp fix --intent "Adopt POCP"`, then `git commit -m "Adopt POCP"`.
 - With GitHub CI, push the branch and open a pull request only if the user says to. Once it has

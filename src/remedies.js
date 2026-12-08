@@ -50,6 +50,19 @@ export const DONT_REWRITE_LOCAL = 'Do not squash, rewrite history or commit with
 export const dontRewrite = (steps) => (steps.some((x) => x.who === LOCAL_WHO) ? DONT_REWRITE_LOCAL : DONT_REWRITE);
 
 /**
+ * For an agent that can't make a failing check pass. Without this, the only way to a commit
+ * is to change the tests, which POCP then hands to a person: that steers a stuck agent into
+ * the very edit POCP exists to catch. Stopping and saying why is the honest way out.
+ */
+export const STUCK = "if you can't make it pass, stop: leave the change uncommitted and tell the user what blocks you and why. Don't change the tests to get through: a test change like that is held for a person anyway.";
+
+/**
+ * Said with a held test change, before anyone asks a person to approve it: an approval is for
+ * a test that was wrong, not for one changed so a failing check would pass.
+ */
+export const BEFORE_ASKING = "before asking anyone to approve: if you changed or removed a test so a failing check would pass, that isn't a fix. Undo the test change and fix the code; if you can't, stop and tell the user what blocks you. Ask for approval only when the old test itself was wrong, and say why it was.";
+
+/**
  * A check that didn't finish (timed out, killed, didn't start, exit 126/127) says nothing
  * about the code. Telling an agent to "fix the code" for it would have it rewrite working code
  * because the machine was busy.
@@ -128,7 +141,7 @@ export function gateRemedies(r) {
         code: 'failed_proof',
         what: `${p.id}: ${failed.join(', ')} failed on this exact code`,
         why: 'a required check fails, so the change would break what it protects.',
-        next: 'fix the code (not the tests), stage it, then pocp fix. The log path is in "pocp show" or the prove output.',
+        next: `fix the code (not the tests), stage it, then pocp fix. The log path is in "pocp show" or the prove output. ${STUCK[0].toUpperCase()}${STUCK.slice(1)}`,
         by: 'agent',
       });
     }

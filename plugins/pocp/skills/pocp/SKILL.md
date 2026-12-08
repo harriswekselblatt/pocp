@@ -22,6 +22,17 @@ the checks itself and ties each result to the exact staged code.
   packet. Then `git commit`. Run it again after every change; it never re-runs a check that
   already passed (or failed) on the same code.
 - If a check fails, fix the code, not the tests, and run `pocp fix` again.
+
+**When you're stuck**
+
+If a check still fails and you can't make the code pass, stop. Leave the change uncommitted
+and tell the user what blocks you: which check fails, what you tried, and what you think is
+wrong. That is a good outcome, not a failure. Don't change, loosen or remove a test to get
+the commit through: POCP holds that test change for a person, and a person who approves it
+without reading it merges the bug. When POCP holds a test change, it prints a `first:` line;
+read it before asking anyone to approve. Ask for an approval only when the old test itself
+was wrong, and say why it was.
+
 - If `pocp fix` says a test change is committed as *deep check pending*, commit and carry on:
   the old tests pass on the new code, and POCP checks the new tests with planted bugs after the
   commit, in the background. It is not passed yet, so never describe it as passed. Nobody has to

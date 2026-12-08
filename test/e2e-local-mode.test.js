@@ -274,7 +274,7 @@ test('local mode end to end: a test edit commits without CI, you approve it in v
   git(dir, 'add', '-A');
   const fix = pocp(dir, ['fix', '--intent', 'one more test case']);
   assert.equal(fix.code, 0, fix.stdout + fix.stderr);
-  assert.match(fix.stdout, /committable now; the test change needs your approval before you merge \(local mode\)/);
+  assert.match(fix.stdout, /held: the test change needs your approval before you merge \(local mode\) \(a commit is allowed\)/);
   const commit = execGit(dir, ['commit', '-q', '-m', 'more tests']);
   assert.equal(commit.status, 0, commit.stderr);
   assert.match(commit.stderr + commit.stdout, /needs your approval before you merge \(local mode\)/);
