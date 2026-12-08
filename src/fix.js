@@ -266,7 +266,7 @@ export function formatFix(r) {
     : (onlyTests ? 'CI requires human approval of the test change' : 'CI requires human approval (see below)');
   const head = r.ok
     ? r.needs_person.length
-      ? `pocp fix: held: ${awaiting} (a commit is allowed)`
+      ? `pocp fix: held for a person: ${awaiting}. You can still commit.`
       : r.actions.some((a) => a.handed_to_ci?.length) || r.gate?.handed_to_ci?.length
         ? 'pocp fix: ready to commit (git commit); some checks were handed to CI, which runs them before merge'
         : 'pocp fix: ready to commit (git commit)'

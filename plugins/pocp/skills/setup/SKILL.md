@@ -41,13 +41,15 @@ a sentence or two each, and recommend one:
 
 - **Deep** (`--deep`): when a change edits tests, POCP plants small bugs in the code and checks
   that the new tests still catch every one the old tests caught. A test edit that passes goes
-  through with no one asked. It runs the affected tests a couple of dozen times per test edit
-  (old and new tests, on each planted bug), in the background after the commit; a push waits for
-  it if it hasn't finished, and with GitHub CI it runs in CI too.
+  through with no one asked. It runs the full test check about 20 times per test edit (old and
+  new tests on each planted bug, two at a time): about 5 minutes for a 30-second suite, in the
+  background after the commit. In local mode a push waits for it if it hasn't finished; with
+  GitHub CI, CI runs it before merge instead.
   **Recommend it when a full test run takes under about 30 seconds.**
-- **Fast** (the default): every edit to an existing test is held for the user to approve, even a
-  good one. Recommend it when the tests are slower. It can be switched to deep later by setting
-  `"guard": { "mutants": 10 }` in `.proof/config.json`, in a commit of its own.
+- **Fast** (the default): every test change (edited tests, new test files, test setup) is held
+  for the user to approve, even a good one. Recommend it when the tests are slower. It can be
+  switched to deep later by setting `"guard": { "mutants": 10 }` in `.proof/config.json`, in a
+  commit of its own.
 
 **5. Install and initialize**
 

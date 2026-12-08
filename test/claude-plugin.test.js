@@ -240,8 +240,11 @@ test("the plugin's skill gives a stuck agent an honest way out instead of a test
   const stuck = skill.slice(skill.indexOf("**When you're stuck**"));
   assert.ok(skill.includes("**When you're stuck**"), 'a section for the moment an agent cannot make a check pass');
   assert.match(stuck, /stop\. Leave the change uncommitted\s+and tell the user what blocks you/);
-  assert.match(stuck, /Don't change, loosen or remove a test to get\s+the commit through/);
+  assert.match(stuck, /Don't change, loosen or remove a test only to get\s+the commit through/);
   assert.match(stuck, /`first:` line/, 'names the line pocp fix prints with a held test change');
+  assert.match(stuck, /Ask for approval when the test change is right on its\s+own \(you added tests/, 'good test changes still go to a person');
+  // The section follows the whole "Before committing" list, not the middle of it.
+  assert.ok(skill.indexOf("**When you're stuck**") > skill.indexOf('`pocp fix` never attests.'));
 });
 
 test('the setup skill offers deep mode, separately from where checks run, and recommends it for quick tests', () => {
@@ -249,6 +252,8 @@ test('the setup skill offers deep mode, separately from where checks run, and re
   assert.match(skill, /\*\*4\. Ask how hard to check test edits\*\*/);
   assert.match(skill, /\*\*Deep\*\* \(`--deep`\)/);
   assert.match(skill, /Recommend it when a full test run takes under about 30 seconds/);
+  // A push waits for the deep check only in local mode; with GitHub CI, CI runs it.
+  assert.match(skill, /In local mode a push waits for it if it hasn't finished; with\s+GitHub CI, CI runs it before merge instead/);
   assert.match(skill, /with `--deep` added if they chose deep mode/);
   // Only flags init really has.
   const help = spawnSync(process.execPath, [path.join(ROOT, 'bin', 'pocp.js'), 'init', '--help'], { encoding: 'utf8' });
